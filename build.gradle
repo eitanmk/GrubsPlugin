@@ -61,7 +61,6 @@ test {
 sourceSets {
     main {
         java {
-            exclude 'com/selfequalsthis/grubsplugin/module/regionannouncer/**'
             exclude 'com/selfequalsthis/grubsplugin/module/timelock/**'
             exclude 'com/selfequalsthis/grubsplugin/module/wirelessredstone/**'
             exclude 'com/selfequalsthis/grubsplugin/module/worlds/**'

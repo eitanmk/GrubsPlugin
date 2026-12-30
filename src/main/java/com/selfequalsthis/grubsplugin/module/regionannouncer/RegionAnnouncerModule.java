@@ -1,29 +1,31 @@
 package com.selfequalsthis.grubsplugin.module.regionannouncer;
 
-import org.spongepowered.api.Game;
-
 import com.selfequalsthis.grubsplugin.GrubsPlugin;
 import com.selfequalsthis.grubsplugin.module.AbstractGrubsModule;
+import org.spongepowered.api.Game;
 
 public class RegionAnnouncerModule extends AbstractGrubsModule {
-		
-	public RegionAnnouncerModule(GrubsPlugin plugin, Game game) {
-		this.pluginRef = plugin;
-		this.game = game;
-		this.logger = plugin.getLogger();
-		this.logPrefix = "[RegionAnnouncerModule]: ";
 
-		this.eventListeners = new RegionAnnouncerEventListeners(this);
+	private final RegionAnnouncerEventListeners eventListeners;
+
+	public RegionAnnouncerModule(final GrubsPlugin plugin, final Game game) {
+		this.pluginRef = plugin;
+		this.container = plugin.getContainer();
+		this.game = game;
+		this.initLogger(plugin, "RegionAnnouncerModule");
+
+		this.eventListeners = new RegionAnnouncerEventListeners();
 	}
 
 	@Override
 	public void enable() {
+		this.eventListeners.clearTrackedPlayers();
 		this.registerEventHandlers(this.eventListeners);
 	}
 
 	@Override
 	public void disable() {
 		this.unregisterEventHandlers(this.eventListeners);
+		this.eventListeners.clearTrackedPlayers();
 	}
-
 }

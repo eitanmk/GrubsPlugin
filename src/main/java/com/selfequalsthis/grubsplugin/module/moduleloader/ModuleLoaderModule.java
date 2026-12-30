@@ -12,6 +12,7 @@ import java.util.Properties;
 import com.selfequalsthis.grubsplugin.GrubsPlugin;
 import com.selfequalsthis.grubsplugin.module.AbstractGrubsModule;
 import com.selfequalsthis.grubsplugin.module.gameinfo.GameInfoModule;
+import com.selfequalsthis.grubsplugin.module.regionannouncer.RegionAnnouncerModule;
 import com.selfequalsthis.grubsplugin.module.teleport.TeleportModule;
 import org.spongepowered.api.Game;
 import org.spongepowered.api.command.Command;
@@ -38,6 +39,7 @@ public class ModuleLoaderModule extends AbstractGrubsModule {
 
 		// all new modules need to be listed here
 		this.allModules.put("gameinfo", new GameInfoModule(plugin, game));
+		this.allModules.put("regionannouncer", new RegionAnnouncerModule(plugin, game));
 		this.allModules.put("teleport", new TeleportModule(plugin, game));
 	}
 
