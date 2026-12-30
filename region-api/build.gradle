@@ -1,0 +1,42 @@
+import org.spongepowered.plugin.metadata.model.PluginDependency
+
+plugins {
+    id 'java-library'
+    id 'org.spongepowered.gradle.plugin'
+}
+
+group = 'com.selfequalsthis'
+version = '0.1.0'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    api 'org.spongepowered:spongeapi:17.0.0'
+}
+
+sponge {
+    apiVersion('17.0.0')
+    loader {
+        name('java_plain')
+        version('1.0')
+    }
+    license('MIT')
+    plugin('regionapi') {
+        displayName('Region API')
+        version(project.version.toString())
+        entrypoint('com.selfequalsthis.regionapi.RegionApiPlugin')
+        description('Shared region service interfaces for Sponge plugins')
+        dependency('spongeapi') {
+            loadOrder(PluginDependency.LoadOrder.AFTER)
+            optional(false)
+        }
+    }
+}

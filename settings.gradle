@@ -1,0 +1,13 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+        maven {
+            url = uri('https://repo.spongepowered.org/repository/maven-public/')
+        }
+    }
+}
+
+rootProject.name = 'GrubsPlugin'
+
+include 'region-api', 'GrubsRegions'

@@ -22,6 +22,7 @@ repositories {
 dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.mockito:mockito-core:5.14.2'
+    compileOnly project(':region-api')
 }
 
 sponge {
@@ -39,6 +40,12 @@ sponge {
             loadOrder(PluginDependency.LoadOrder.AFTER)
             optional(false)
         }
+        dependency('regionapi') {
+            version('0.1.0')
+            loadOrder(PluginDependency.LoadOrder.AFTER)
+            optional(false)
+        }
+
     }
 }
 

@@ -2,7 +2,9 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/GrubsRegions/GrubsPlugin.GrubsRegions.main.iml" filepath="$PROJECT_DIR$/.idea/modules/GrubsRegions/GrubsPlugin.GrubsRegions.main.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/GrubsPlugin.main.iml" filepath="$PROJECT_DIR$/.idea/modules/GrubsPlugin.main.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/region-api/GrubsPlugin.region-api.main.iml" filepath="$PROJECT_DIR$/.idea/modules/region-api/GrubsPlugin.region-api.main.iml" />
     </modules>
   </component>
 </project>

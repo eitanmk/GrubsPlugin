@@ -1,0 +1,45 @@
+import org.spongepowered.plugin.metadata.model.PluginDependency
+
+plugins {
+    id 'java'
+    id 'org.spongepowered.gradle.plugin'
+}
+
+group = 'com.selfequalsthis'
+version = '0.1.0'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+dependencies {
+    compileOnly project(':region-api')
+    compileOnly 'org.spongepowered:spongeapi:17.0.0'
+}
+
+sponge {
+    apiVersion('17.0.0')
+    loader {
+        name('java_plain')
+        version('1.0')
+    }
+    license('MIT')
+    plugin('grubsregions') {
+        displayName('GrubsRegions')
+        version(project.version.toString())
+        entrypoint('com.selfequalsthis.grubsregions.GrubsRegionsPlugin')
+        description('Default region provider plugin implementing region-api')
+        dependency('spongeapi') {
+            loadOrder(PluginDependency.LoadOrder.AFTER)
+            optional(false)
+        }
+        dependency('regionapi') {
+            version('0.1.0')
+            loadOrder(PluginDependency.LoadOrder.AFTER)
+            optional(false)
+        }
+
+    }
+}
