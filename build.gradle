@@ -1,25 +1,65 @@
-apply plugin: 'java'
-apply plugin: 'eclipse'
+import org.spongepowered.gradle.plugin.config.PluginLoaders
+import org.spongepowered.plugin.metadata.model.PluginDependency
 
-sourceCompatibility = 1.8
+plugins {
+    id 'java-library'
+    id 'org.spongepowered.gradle.plugin' version '2.5.1'
+}
+
+group = 'com.selfequalsthis'
 version = '1.0'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
 
 repositories {
     mavenCentral()
-    maven {
-        name 'Sponge maven repo'
-        url 'http://repo.spongepowered.org/maven'
-    }
-    jcenter()
 }
 
 dependencies {
-    compile "org.spongepowered:spongeapi:3.0.0"
-    testCompile "junit:junit:4.12"
-    testCompile "org.mockito:mockito-core:2.+"
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.mockito:mockito-core:5.14.2'
+}
+
+sponge {
+    apiVersion('17.0.0')
+    license('MIT') // change if you use a different license
+    loader {
+        name(PluginLoaders.JAVA_PLAIN)
+        version('1.0')
+    }
+    plugin('grubsplugin') {
+        displayName('GrubsPlugin')
+        entrypoint('com.selfequalsthis.grubsplugin.GrubsPlugin') // match your actual main class
+        description('Updated plugin for SpongeAPI 17')
+        dependency('spongeapi') {
+            loadOrder(PluginDependency.LoadOrder.AFTER)
+            optional(false)
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
 }
 
 test {
-    scanForTestClasses false
-	include "com/selfequalsthis/grubsplugin/*"
+    scanForTestClasses = false
+    include 'com/selfequalsthis/grubsplugin/*'
+}
+
+sourceSets {
+    main {
+        java {
+            exclude 'com/selfequalsthis/grubsplugin/module/gameinfo/**'
+            exclude 'com/selfequalsthis/grubsplugin/module/regionannouncer/**'
+            exclude 'com/selfequalsthis/grubsplugin/module/timelock/**'
+            exclude 'com/selfequalsthis/grubsplugin/module/wirelessredstone/**'
+            exclude 'com/selfequalsthis/grubsplugin/module/worlds/**'
+            exclude 'com/selfequalsthis/grubsplugin/service/**'
+        }
+    }
 }

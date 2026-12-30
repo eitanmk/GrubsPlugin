@@ -3,72 +3,81 @@ package com.selfequalsthis.grubsplugin.module.teleport;
 import java.util.Optional;
 
 import org.spongepowered.api.Game;
-import org.spongepowered.api.entity.living.player.Player;
-import org.spongepowered.api.world.Location;
-import org.spongepowered.api.world.World;
-
-import com.flowpowered.math.vector.Vector3d;
+import org.spongepowered.api.ResourceKey;
+import org.spongepowered.api.entity.living.player.server.ServerPlayer;
+import org.spongepowered.api.world.server.ServerLocation;
+import org.spongepowered.api.world.server.ServerWorld;
+import org.spongepowered.math.vector.Vector3d;
 
 public class TeleportModuleLocation {
 
-	private TeleportModule moduleRef;
-	private Game game;
+	private final TeleportModule moduleRef;
+	private final Game game;
 
-	private World world;
-	private Location<World> location;
+	private ServerWorld world;
+	private ServerLocation location;
 	private Vector3d rotation;
 
-	public TeleportModuleLocation(TeleportModule module, Game game) {
+	public TeleportModuleLocation(final TeleportModule module, final Game game) {
 		this.moduleRef = module;
 		this.game = game;
 	}
 
-	public void fromPlayer(Player player) {
-		this.world = player.getWorld();
-		this.location = player.getLocation();
-		this.rotation = player.getRotation();
+	public ServerLocation getLocation() {
+		return this.location;
 	}
 
-	public boolean fromPropValue(String propValue) {
-		String[] parts = propValue.split(",");
+	public Vector3d getRotation() {
+		return this.rotation;
+	}
 
-		Optional<World> optWorld = this.game.getServer().getWorld(parts[0]);
-		if (!optWorld.isPresent()) {
+	public void fromPlayer(final ServerPlayer player) {
+		this.world = player.world();
+		this.location = player.serverLocation();
+		this.rotation = player.rotation();
+	}
+
+	public boolean fromPropValue(final String propValue) {
+		final String[] parts = propValue.split(",");
+		if (parts.length < 6) {
+			this.moduleRef.log("Malformed location entry: '" + propValue + "'");
+			return false;
+		}
+
+		final ResourceKey worldKey = ResourceKey.resolve(parts[0]);
+		final Optional<ServerWorld> optWorld = this.game.server().worldManager().world(worldKey);
+		if (optWorld.isEmpty()) {
 			this.moduleRef.log("Unable to find location in world: '" + parts[0] + "'");
 			return false;
 		}
 
 		this.world = optWorld.get();
-
-		this.location = new Location<World>(this.world,
-				Double.parseDouble(parts[1]),
-				Double.parseDouble(parts[2]),
-				Double.parseDouble(parts[3]));
-
-		this.rotation = new Vector3d(Double.parseDouble(parts[4]), Double.parseDouble(parts[5]), 0F);
+		try {
+			this.location = ServerLocation.of(
+					this.world,
+					Double.parseDouble(parts[1]),
+					Double.parseDouble(parts[2]),
+					Double.parseDouble(parts[3])
+			);
+			this.rotation = new Vector3d(
+					Double.parseDouble(parts[4]),
+					Double.parseDouble(parts[5]),
+					0.0
+			);
+		} catch (final NumberFormatException ex) {
+			this.moduleRef.log("Invalid numeric value in location entry: '" + propValue + "'");
+			return false;
+		}
 
 		return true;
 	}
 
 	public String toPropValue() {
-		double locParts[] = new double[3];
-		double  viewParts[] = new double[2];
-		String settingStr = "";
-
-		locParts[0] = this.location.getX();
-		locParts[1] = this.location.getY();
-		locParts[2] = this.location.getZ();
-		viewParts[0] = this.rotation.getX(); // yaw
-		viewParts[1] = this.rotation.getY(); // pitch
-
-		settingStr = this.world.getName() +  "," +
-				Double.toString(locParts[0]) + "," +
-				Double.toString(locParts[1]) + "," +
-				Double.toString(locParts[2]) + "," +
-				Double.toString(viewParts[0]) + "," +
-				Double.toString(viewParts[1]);
-
-		return settingStr;
+		return this.world.key().asString() + ","
+				+ this.location.x() + ","
+				+ this.location.y() + ","
+				+ this.location.z() + ","
+				+ this.rotation.x() + ","
+				+ this.rotation.y();
 	}
-
 }

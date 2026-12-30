@@ -1,36 +1,40 @@
 package com.selfequalsthis.grubsplugin.module.teleport;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.util.HashMap;
-import java.util.Properties;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
 
 import org.spongepowered.api.Game;
+import org.spongepowered.api.entity.living.player.server.ServerPlayer;
+import org.spongepowered.math.vector.Vector3d;
 
 import com.selfequalsthis.grubsplugin.GrubsPlugin;
 import com.selfequalsthis.grubsplugin.module.AbstractGrubsModule;
 
 public class TeleportModule extends AbstractGrubsModule {
 
-	public final static String SEPARATOR = "|||";
+	public static final String SEPARATOR = "|||";
 
-	public HashMap<String,String> playerSpecialLocations = new HashMap<String,String>();
-	public HashMap<String,TeleportModuleLocation> teleportPresets = new HashMap<String,TeleportModuleLocation>();
-	private Properties teleportProperties = new Properties();
+	public HashMap<String, String> playerSpecialLocations = new HashMap<>();
+	public HashMap<String, TeleportModuleLocation> teleportPresets = new HashMap<>();
+	private final Properties teleportProperties = new Properties();
+	private final Map<String, String> unloadedPresets = new HashMap<>();
 
-	//private TeleportEventListeners eventListeners;
+	private final TeleportModuleEventListeners eventListeners;
 
-	public TeleportModule(GrubsPlugin plugin, Game game) {
+	public TeleportModule(final GrubsPlugin plugin, final Game game) {
 		this.pluginRef = plugin;
+		this.container = plugin.getContainer();
 		this.game = game;
-		this.logger = plugin.getLogger();
-		this.logPrefix = "[TeleportModule]: ";
 		this.dataFileName = "teleports.dat";
 
+		this.initLogger(plugin, "TeleportModule");
+
 		this.commandHandlers = new TeleportModuleCommandHandlers(this, this.game);
-		//this.eventListeners = new TeleportEventListeners(this);
+		this.eventListeners = new TeleportModuleEventListeners(this);
 
 		this.playerSpecialLocations.put("last", "No previous location found.");
 		this.playerSpecialLocations.put("quit", "No previous quit location found.");
@@ -40,109 +44,119 @@ public class TeleportModule extends AbstractGrubsModule {
 	@Override
 	public void enable() {
 		this.registerCommands(this.commandHandlers);
-		//this.registerEventHandlers(this.eventListeners);
+		this.registerEventHandlers(this.eventListeners);
 
-		File dataFile = this.getDataFile();
+		final Path dataFile = this.getDataFile();
 		if (dataFile != null) {
 			this.log("Loading Teleport presets.");
-			loadTeleportPresets();
-			this.log("Loaded " + teleportPresets.size() + " presets.");
+			this.loadTeleportPresets();
+			this.log("Loaded " + this.teleportPresets.size() + " presets.");
 		}
-
 	}
 
 	@Override
 	public void disable() {
 		this.log("Saving Teleport presets.");
-		saveTeleportPresets();
+		this.saveTeleportPresets();
 
 		this.unregisterCommands(this.commandHandlers);
-		//this.unregisterEventHandlers(this.eventListeners);
+		this.unregisterEventHandlers(this.eventListeners);
 	}
 
 	private void loadTeleportPresets() {
-		File dataFile = this.getDataFile();
+		final Path dataFile = this.getDataFile();
 		if (dataFile == null) {
 			this.log("Error with data file. Nothing can be loaded!");
 			return;
 		}
 
-		try {
-			FileInputStream in = new FileInputStream(dataFile);
-			teleportProperties.load(in);
-			in.close();
+		this.teleportPresets.clear();
+		this.unloadedPresets.clear();
+		this.teleportProperties.clear();
 
-			for (Object key : teleportProperties.keySet()) {
-				String realKey = (String) key;
-				String rawValue = teleportProperties.getProperty(realKey);
+		try (InputStream in = Files.newInputStream(dataFile)) {
+			this.teleportProperties.load(in);
 
-				TeleportModuleLocation loc = new TeleportModuleLocation(this, this.game);
+			for (final String key : this.teleportProperties.stringPropertyNames()) {
+				final String rawValue = this.teleportProperties.getProperty(key);
+
+				final TeleportModuleLocation loc = new TeleportModuleLocation(this, this.game);
 				if (loc.fromPropValue(rawValue)) {
-					teleportPresets.put(realKey, loc);
+					this.teleportPresets.put(key, loc);
+				} else {
+					this.log("Skipping preset '" + key + "' for now (preserving raw entry).");
+					this.unloadedPresets.put(key, rawValue);
 				}
 			}
-		}
-		catch (IOException ex) {
-			ex.printStackTrace();
+		} catch (final IOException ex) {
+			this.logger.error("Error reading Teleport presets file!", ex);
 		}
 	}
 
 	public void saveTeleportPresets() {
-		File dataFile = this.getDataFile();
+		final Path dataFile = this.getDataFile();
 		if (dataFile == null) {
 			this.log("Error with data file. Nothing will be saved!");
 			return;
 		}
 
-		// empty the teleport properties file
-		teleportProperties.clear();
+		this.teleportProperties.clear();
 
-		for (String s : teleportPresets.keySet()) {
-			TeleportModuleLocation loc = teleportPresets.get(s);
-			teleportProperties.put(s, loc.toPropValue());
+		for (final Map.Entry<String, String> entry : this.unloadedPresets.entrySet()) {
+			this.teleportProperties.setProperty(entry.getKey(), entry.getValue());
+		}
+
+		for (final String key : this.teleportPresets.keySet()) {
+			final TeleportModuleLocation loc = this.teleportPresets.get(key);
+			this.teleportProperties.setProperty(key, loc.toPropValue());
 		}
 
 		this.log("Writing Teleport presets file.");
-		try {
-			FileOutputStream out = new FileOutputStream(dataFile);
-			teleportProperties.store(out, "Do NOT edit this file manually!");
-			out.flush();
-			out.close();
-		}
-		catch (IOException ex) {
+		try (OutputStream out = Files.newOutputStream(dataFile)) {
+			this.teleportProperties.store(out, "Do NOT edit this file manually!");
+		} catch (final IOException ex) {
 			this.log("Error writing Teleport presets file!");
-			ex.printStackTrace();
+			this.logger.error("Error writing Teleport presets file!", ex);
 		}
 	}
 
-	/*
-	private String getPlayerSpecialLocationKey(String name, String type) {
+	public boolean removeUnloadedPreset(final String key) {
+		return this.unloadedPresets.remove(key) != null;
+	}
+
+	private String getPlayerSpecialLocationKey(final String name, final String type) {
 		if (this.playerSpecialLocations.containsKey(type)) {
 			return name + TeleportModule.SEPARATOR + type;
 		}
 
-		this.logger.info("Invalid special location type: " + type);
+		this.log("Invalid special location type: " + type);
 		return "";
 	}
 
-	public void savePlayerSpecialLocation(Player player, String type) {
-		this.teleportPresets.put(this.getPlayerSpecialLocationKey(player.getName(), type), player.getLocation());
+	public Set<String> getUnloadedPresetKeys() {
+		return Collections.unmodifiableSet(this.unloadedPresets.keySet());
 	}
 
-	public Location getPlayerSpecialLocation(OfflinePlayer player, String type) {
-		String key = this.getPlayerSpecialLocationKey(player.getName(), type);
-		if (this.teleportPresets.containsKey(key)) {
-			return this.teleportPresets.get(key);
+	public void savePlayerSpecialLocation(final ServerPlayer player, final String type) {
+		final String key = this.getPlayerSpecialLocationKey(player.name(), type);
+		if (key.isEmpty()) {
+			return;
 		}
-
-		return null;
+		final TeleportModuleLocation loc = new TeleportModuleLocation(this, this.game);
+		loc.fromPlayer(player);
+		this.unloadedPresets.remove(key);
+		this.teleportPresets.put(key, loc);
+		this.saveTeleportPresets();
 	}
 
-	public void teleportPlayer(Player player, Location location) {
-		// always save last location
+	public TeleportModuleLocation getPlayerSpecialLocation(final String playerName, final String type) {
+		final String key = this.getPlayerSpecialLocationKey(playerName, type);
+		return this.teleportPresets.get(key);
+	}
+
+	public void teleportPlayer(final ServerPlayer player, final TeleportModuleLocation target) {
 		this.savePlayerSpecialLocation(player, "last");
-		player.teleport(location, TeleportCause.PLUGIN);
+		final Vector3d rot = target.getRotation() != null ? target.getRotation() : player.rotation();
+		player.setLocationAndRotation(target.getLocation(), rot);
 	}
-	 */
-
 }

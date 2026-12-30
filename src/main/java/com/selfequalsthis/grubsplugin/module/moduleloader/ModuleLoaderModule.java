@@ -1,63 +1,58 @@
 package com.selfequalsthis.grubsplugin.module.moduleloader;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Properties;
 
 import org.spongepowered.api.Game;
+import org.spongepowered.api.command.Command;
+import org.spongepowered.api.event.lifecycle.RegisterCommandEvent;
 
 import com.selfequalsthis.grubsplugin.GrubsPlugin;
 import com.selfequalsthis.grubsplugin.module.AbstractGrubsModule;
-import com.selfequalsthis.grubsplugin.module.gameinfo.GameInfoModule;
-import com.selfequalsthis.grubsplugin.module.regionannouncer.RegionAnnouncerModule;
 import com.selfequalsthis.grubsplugin.module.teleport.TeleportModule;
-import com.selfequalsthis.grubsplugin.module.timelock.TimeLockModule;
-import com.selfequalsthis.grubsplugin.module.wirelessredstone.WirelessRedstoneModule;
-import com.selfequalsthis.grubsplugin.module.worlds.WorldsModule;
 
 public class ModuleLoaderModule extends AbstractGrubsModule {
 
 	private final String moduleSettingKey = "modules";
 
-	public HashMap<String,AbstractGrubsModule> allModules = new HashMap<String,AbstractGrubsModule>();
-	public HashMap<String,AbstractGrubsModule> activeModules = new HashMap<String,AbstractGrubsModule>();
+	public HashMap<String, AbstractGrubsModule> allModules = new HashMap<>();
+	public HashMap<String, AbstractGrubsModule> activeModules = new HashMap<>();
 
-	public ModuleLoaderModule(GrubsPlugin plugin, Game game) {
+	public ModuleLoaderModule(final GrubsPlugin plugin, final Game game) {
 		this.pluginRef = plugin;
+		this.container = plugin.getContainer();
 		this.game = game;
-		this.logger = plugin.getLogger();
-		this.logPrefix = "[ModuleLoaderModule]: ";
 		this.dataFileName = "active-modules.dat";
+
+		this.initLogger(plugin, "ModuleLoaderModule");
 
 		this.commandHandlers = new ModuleLoaderCommandHandlers(this);
 
 		// all new modules need to be listed here
-		this.allModules.put("gameinfo", new GameInfoModule(plugin, game));
-		this.allModules.put("regionannouncer", new RegionAnnouncerModule(plugin, game));
-		this.allModules.put("timelock", new TimeLockModule(plugin, game));
 		this.allModules.put("teleport", new TeleportModule(plugin, game));
-		this.allModules.put("wirelessredstone", new WirelessRedstoneModule(plugin, game));
-		this.allModules.put("worlds", new WorldsModule(plugin, game));
+	}
 
-		/*
-		this.allModules.put("defendshed", new DefendShedModule(plugin));
-		this.allModules.put("inventory", new InventoryModule(plugin));
-		this.allModules.put("lasertag", new LaserTagModule(plugin));
-		this.allModules.put("wirelessredstone", new WirelessRedstoneModule(plugin));
-		 */
+	@Override
+	public void bindCommands(final RegisterCommandEvent<Command.Parameterized> event) {
+		super.bindCommands(event);
+		for (final AbstractGrubsModule module : this.allModules.values()) {
+			module.bindCommands(event);
+		}
 	}
 
 	@Override
 	public void enable() {
 		this.registerCommands(this.commandHandlers);
 
-		ArrayList<String> modulesToLoad = getModulesToLoad();
-		for (String moduleKey : modulesToLoad) {
-			AbstractGrubsModule gm = this.allModules.get(moduleKey);
+		final ArrayList<String> modulesToLoad = this.getModulesToLoad();
+		for (final String moduleKey : modulesToLoad) {
+			final AbstractGrubsModule gm = this.allModules.get(moduleKey);
 			if (gm != null) {
 				this.log("Enabling module [" + moduleKey + "].");
 				this.activeModules.put(moduleKey, gm);
@@ -69,45 +64,39 @@ public class ModuleLoaderModule extends AbstractGrubsModule {
 	@Override
 	public void disable() {
 		this.log("Saving loaded modules list.");
-		saveActiveModules();
+		this.saveActiveModules();
 
 		this.log("Uninitializing modules.");
-		for (String moduleKey : this.activeModules.keySet()) {
-			AbstractGrubsModule gm = this.activeModules.get(moduleKey);
+		for (final String moduleKey : this.activeModules.keySet()) {
+			final AbstractGrubsModule gm = this.activeModules.get(moduleKey);
 			this.log("Disabling module [" + moduleKey + "].");
 			gm.disable();
 		}
+		this.activeModules.clear();
 
 		this.unregisterCommands(this.commandHandlers);
 	}
 
 	private ArrayList<String> getModulesToLoad() {
-		// initialize return value to all modules
-		ArrayList<String> ret = new ArrayList<String>(this.allModules.keySet().size());
-		String allModulesList = "";
-		String separator = "";
-		for (String key : this.allModules.keySet()) {
-			ret.add(key);
-			allModulesList = allModulesList + separator + key;
-			separator = ",";
-		}
+		final ArrayList<String> ret = new ArrayList<>(this.allModules.keySet());
+		final String allModulesList = String.join(",", ret);
 
-		File dataFile = this.getDataFile();
+		final Path dataFile = this.getDataFile();
 		if (dataFile != null) {
-			try {
-				Properties modulesToLoad = new Properties();
-				FileInputStream in = new FileInputStream(dataFile);
+			try (InputStream in = Files.newInputStream(dataFile)) {
+				final Properties modulesToLoad = new Properties();
 				modulesToLoad.load(in);
-				in.close();
 
-				String moduleSettingsStr = modulesToLoad.getProperty(this.moduleSettingKey);
+				final String moduleSettingsStr = modulesToLoad.getProperty(this.moduleSettingKey);
 				if (moduleSettingsStr != null) {
+					if (moduleSettingsStr.isBlank()) {
+						this.log("Modules to load: (none)");
+						return new ArrayList<>();
+					}
 					this.log("Modules to load: " + moduleSettingsStr);
-					String[] moduleList = moduleSettingsStr.split(",");
-					return new ArrayList<String>(Arrays.asList(moduleList));
+					return new ArrayList<>(Arrays.asList(moduleSettingsStr.split(",")));
 				}
-			}
-			catch (Exception e) {
+			} catch (final Exception e) {
 				this.log("Failed to read properties from modules file.");
 			}
 		}
@@ -116,33 +105,23 @@ public class ModuleLoaderModule extends AbstractGrubsModule {
 		return ret;
 	}
 
-	private void saveActiveModules() {
-		File dataFile = this.getDataFile();
+
+	void saveActiveModules() {
+		final Path dataFile = this.getDataFile();
 		if (dataFile == null) {
 			this.log("Error with data file. Nothing will be saved!");
 			return;
 		}
 
-		String moduleKeySettingsStr = "";
-		String separator = "";
-		for (String moduleKey : this.activeModules.keySet()) {
-			moduleKeySettingsStr = moduleKeySettingsStr + separator + moduleKey;
-			separator = ",";
-		}
-
-		Properties moduleSettings = new Properties();
+		final String moduleKeySettingsStr = String.join(",", this.activeModules.keySet());
+		final Properties moduleSettings = new Properties();
 		moduleSettings.setProperty(this.moduleSettingKey, moduleKeySettingsStr);
 		this.log("Saving loaded modules: " + moduleKeySettingsStr);
 
-		try {
-			FileOutputStream out = new FileOutputStream(dataFile);
+		try (OutputStream out = Files.newOutputStream(dataFile)) {
 			moduleSettings.store(out, "List of modules to load on startup");
-			out.flush();
-			out.close();
-		}
-		catch (Exception e) {
+		} catch (final Exception e) {
 			this.log("Failed to write module properties file.");
 		}
 	}
-
 }

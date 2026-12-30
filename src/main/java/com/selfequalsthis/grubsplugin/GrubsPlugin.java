@@ -1,79 +1,99 @@
 package com.selfequalsthis.grubsplugin;
 
-import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 import org.spongepowered.api.Game;
-import org.spongepowered.api.event.Listener;
-import org.spongepowered.api.event.game.state.GameStartingServerEvent;
-import org.spongepowered.api.event.game.state.GameStoppingServerEvent;
-import org.spongepowered.api.plugin.Plugin;
+import org.spongepowered.api.Server;
+import org.spongepowered.api.command.Command;
 import org.spongepowered.api.config.ConfigDir;
+import org.spongepowered.api.event.Listener;
+import org.spongepowered.api.event.lifecycle.RegisterCommandEvent;
+import org.spongepowered.api.event.lifecycle.StartedEngineEvent;
+import org.spongepowered.api.event.lifecycle.StoppingEngineEvent;
+import org.spongepowered.plugin.PluginContainer;
+import org.spongepowered.plugin.builtin.jvm.Plugin;
 
 import com.google.inject.Inject;
 import com.selfequalsthis.grubsplugin.module.AbstractGrubsModule;
 import com.selfequalsthis.grubsplugin.module.moduleloader.ModuleLoaderModule;
-import com.selfequalsthis.grubsplugin.service.AbstractGrubsService;
-import com.selfequalsthis.grubsplugin.service.servicemanager.ServiceManagerService;
 
-@Plugin(id = "grubsplugin", name = "GrubsPlugin", version = "1.0")
+@Plugin("grubsplugin")
 public class GrubsPlugin {
+	private final PluginContainer container;
+	private final Logger logger;
+	private final Path dataFolder;
+	private final Game game;
 
-	private final String logPrefix = "[GrubsPlugin]: ";
-
-	@Inject
-	private Logger logger;
-
-	@Inject
-	@ConfigDir(sharedRoot = false)
-	private File dataFolder;
+	private volatile AbstractGrubsModule moduleLoader;
 
 	@Inject
-	private Game game;
+	public GrubsPlugin(
+			final PluginContainer container,
+			final Logger logger,
+			@ConfigDir(sharedRoot = false) final Path dataFolder,
+			final Game game
+	) {
+		this.container = container;
+		this.logger = logger;
+		this.dataFolder = dataFolder;
+		this.game = game;
+	}
 
-	private AbstractGrubsService serviceManager;
-	private AbstractGrubsModule moduleLoader;
+	public PluginContainer getContainer() {
+		return this.container;
+	}
 
 	public Logger getLogger() {
 		return this.logger;
 	}
 
-	public File getDataFolder() {
+	public Path getDataFolder() {
 		return this.dataFolder;
 	}
 
+
 	@Listener
-	public void onServerStarting(GameStartingServerEvent event) {
-		this.logger.info(this.logPrefix + "Enabling plugin...");
+	public void onRegisterCommands(final RegisterCommandEvent<Command.Parameterized> event) {
+		this.ensureInitialized();
+		this.moduleLoader.bindCommands(event);
+	}
 
-		File dataDir = this.getDataFolder();
-		if (!dataDir.exists()) {
-			this.logger.info(this.logPrefix + "Creating plugin data directory: " + dataDir.toString());
-			dataDir.mkdir();
-		}
-		
-		this.logger.info(this.logPrefix + "Initializing services...");
-		this.serviceManager = new ServiceManagerService(this, this.game);
-		this.serviceManager.startup();
-
-		this.logger.info(this.logPrefix + "Initializing module loader...");
-		this.moduleLoader = new ModuleLoaderModule(this, this.game);
+	@Listener
+	public void onServerStarted(final StartedEngineEvent<Server> event) {
+		this.logger.info("Enabling plugin...");
+		this.ensureInitialized();
 		this.moduleLoader.enable();
-
-		this.logger.info(this.logPrefix + "Plugin is enabled.");
+		this.logger.info("Plugin is enabled.");
 	}
 
 	@Listener
-	public void onServerStopping(GameStoppingServerEvent event) {
-		this.logger.info(this.logPrefix + "Disabling plugin...");
+	public void onServerStopping(final StoppingEngineEvent<Server> event) {
+		this.logger.info("Disabling plugin...");
 
-		this.logger.info(this.logPrefix + "Disabling module loader...");
-		this.moduleLoader.disable();
-		
-		this.logger.info(this.logPrefix + "Disabling services...");
-		this.serviceManager.shutdown();
+		if (this.moduleLoader != null) {
+			this.logger.info("Disabling module loader...");
+			this.moduleLoader.disable();
+		}
 
-		this.logger.info(this.logPrefix + "Plugin is disabled.");
+		this.logger.info("Plugin is disabled.");
 	}
 
+	private synchronized void ensureInitialized() {
+		if (Files.notExists(this.dataFolder)) {
+			this.logger.info("Creating plugin data directory: {}", this.dataFolder);
+			try {
+				Files.createDirectories(this.dataFolder);
+			} catch (final IOException e) {
+				this.logger.error("Failed to create data directory {}", this.dataFolder, e);
+			}
+		}
+
+		if (this.moduleLoader == null) {
+			this.logger.info("Initializing module loader...");
+			this.moduleLoader = new ModuleLoaderModule(this, this.game);
+		}
+	}
 }

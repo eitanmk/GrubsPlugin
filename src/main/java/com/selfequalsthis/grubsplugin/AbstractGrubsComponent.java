@@ -1,14 +1,18 @@
 package com.selfequalsthis.grubsplugin;
 
-import java.io.File;
 import java.io.IOException;
-import java.util.HashMap;
-import java.util.Optional;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
 
-import org.slf4j.Logger;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.spongepowered.api.Game;
-import org.spongepowered.api.command.CommandMapping;
-import org.spongepowered.api.command.spec.CommandSpec;
+import org.spongepowered.api.Sponge;
+import org.spongepowered.api.command.Command;
+import org.spongepowered.api.entity.living.player.server.ServerPlayer;
+import org.spongepowered.api.event.lifecycle.RegisterCommandEvent;
+import org.spongepowered.plugin.PluginContainer;
 
 import com.selfequalsthis.grubsplugin.command.AbstractGrubsCommandHandlers;
 
@@ -16,69 +20,100 @@ public abstract class AbstractGrubsComponent {
 
 	protected Logger logger = null;
 	protected GrubsPlugin pluginRef = null;
+	protected PluginContainer container = null;
 	protected Game game = null;
 	protected String logPrefix = "";
 	protected String dataFileName = null;
-	
+	protected boolean commandsActive = false;
+
 	protected AbstractGrubsCommandHandlers commandHandlers = null;
-	
-	public void log(String msg) {
-		this.logger.info(this.logPrefix + msg);
+
+	public void log(final String msg) {
+        this.logger.info(msg);
 	}
 
 	public Game getGame() {
 		return this.game;
 	}
 
-	protected void registerCommands(AbstractGrubsCommandHandlers commandHandlers) {
+	public boolean areCommandsActive() {
+		return this.commandsActive;
+	}
 
-		HashMap<String,CommandSpec> commands = commandHandlers.getCommands();
+	public void bindCommands(final RegisterCommandEvent<Command.Parameterized> event) {
+		if (this.commandHandlers == null) {
+			return;
+		}
 
+		final Map<String, Command.Parameterized> commands = this.commandHandlers.getCommands();
 		if (commands.isEmpty()) {
 			this.log("No commands to register.");
 			return;
 		}
 
-		for (String commandName : commands.keySet()) {
-			this.log("Registering command '" + commandName + "'");
-			this.game.getCommandManager().register(this.pluginRef, commands.get(commandName), commandName);
+		for (final Map.Entry<String, Command.Parameterized> entry : commands.entrySet()) {
+			this.log("Binding command '" + entry.getKey() + "'");
+			event.register(this.container, entry.getValue(), entry.getKey());
 		}
 	}
 
-	protected void unregisterCommands(AbstractGrubsCommandHandlers commandHandlers) {
+	protected void initLogger(final GrubsPlugin plugin, final String componentName) {
+		this.logger = LogManager.getLogger(plugin.getLogger().getName() + "." + componentName);
+	}
 
-		HashMap<String,CommandSpec> commands = commandHandlers.getCommands();
+	protected void registerCommands(final AbstractGrubsCommandHandlers commandHandlers) {
+		this.commandHandlers = commandHandlers;
+		if (commandHandlers == null || commandHandlers.getCommands().isEmpty()) {
+			this.log("No commands to register.");
+			return;
+		}
 
-		if (commands.isEmpty()) {
+		this.commandsActive = true;
+		for (final String commandName : commandHandlers.getCommands().keySet()) {
+			this.log("Enabling command '" + commandName + "'");
+		}
+		this.refreshCommandTrees();
+	}
+
+	protected void unregisterCommands(final AbstractGrubsCommandHandlers commandHandlers) {
+		if (commandHandlers == null || commandHandlers.getCommands().isEmpty()) {
 			this.log("No commands to unregister.");
 			return;
 		}
 
-		for (String commandName : commands.keySet()) {
-			Optional<? extends CommandMapping> optCmdMap = this.game.getCommandManager().get(commandName);
-			if (optCmdMap.isPresent()) {
-				this.log("Unregistering command '" + commandName + "'");
-				this.game.getCommandManager().removeMapping(optCmdMap.get());
-			}
+		this.commandsActive = false;
+		for (final String commandName : commandHandlers.getCommands().keySet()) {
+			this.log("Disabling command '" + commandName + "'");
+		}
+		this.refreshCommandTrees();
+	}
+
+	private void refreshCommandTrees() {
+		if (!Sponge.isServerAvailable()) {
+			return;
+		}
+		for (final ServerPlayer player : Sponge.server().onlinePlayers()) {
+			Sponge.server().commandManager().updateCommandTreeForPlayer(player);
 		}
 	}
-	
-	public File getDataFile() {
+
+	public Path getDataFile() {
 		if (this.dataFileName == null) {
 			this.log("No file name set!");
 			return null;
 		}
 
-		File dataFile = new File(this.pluginRef.getDataFolder(), this.dataFileName);
+		final Path dataFolder = this.pluginRef.getDataFolder();
+		final Path dataFile = dataFolder.resolve(this.dataFileName);
 
-		if (!dataFile.exists()) {
-			this.log("Data file '" + dataFile.toString() + "' doesn't exist yet. Creating.");
-
+		if (Files.notExists(dataFile)) {
+			this.log("Data file '" + dataFile + "' doesn't exist yet. Creating.");
 			try {
-				dataFile.createNewFile();
-			} catch (IOException e) {
-				this.log("Error creating '" + dataFile.toString() + "'!");
-				e.printStackTrace();
+				Files.createDirectories(dataFolder);
+				Files.createFile(dataFile);
+			} catch (final IOException e) {
+				this.log("Error creating '" + dataFile + "'!");
+				this.logger.error("Failed to create data file {}", dataFile, e);
 				return null;
 			}
 		}

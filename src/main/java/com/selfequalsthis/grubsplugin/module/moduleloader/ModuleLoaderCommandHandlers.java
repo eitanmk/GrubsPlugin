@@ -1,150 +1,151 @@
 package com.selfequalsthis.grubsplugin.module.moduleloader;
 
-import static org.spongepowered.api.command.args.GenericArguments.seq;
-import static org.spongepowered.api.command.args.GenericArguments.string;
-
 import java.util.ArrayList;
-import java.util.Optional;
+import java.util.List;
 
-import org.spongepowered.api.service.pagination.PaginationService;
-import org.spongepowered.api.text.Text;
-import org.spongepowered.api.text.action.TextActions;
-import org.spongepowered.api.text.format.TextColors;
-import org.spongepowered.api.command.CommandException;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.spongepowered.api.command.Command;
+import org.spongepowered.api.command.CommandExecutor;
 import org.spongepowered.api.command.CommandResult;
-import org.spongepowered.api.command.CommandSource;
-import org.spongepowered.api.command.args.CommandContext;
-import org.spongepowered.api.command.spec.CommandExecutor;
-import org.spongepowered.api.command.spec.CommandSpec;
+import org.spongepowered.api.command.parameter.CommandContext;
+import org.spongepowered.api.command.parameter.Parameter;
+import org.spongepowered.api.service.pagination.PaginationList;
 
 import com.selfequalsthis.grubsplugin.command.AbstractGrubsCommandHandlers;
 import com.selfequalsthis.grubsplugin.module.AbstractGrubsModule;
+import com.selfequalsthis.grubsplugin.util.PlayerResolver;
 
 public class ModuleLoaderCommandHandlers extends AbstractGrubsCommandHandlers {
 
-	private ModuleLoaderModule moduleRef;
-	private PaginationService paginationService;
+	private final ModuleLoaderModule moduleRef;
+	private final PlayerResolver completer;
+	private final Parameter.Value<String> enableModuleParam;
+	private final Parameter.Value<String> disableModuleParam;
 
-	public ModuleLoaderCommandHandlers(ModuleLoaderModule module) {
+	public ModuleLoaderCommandHandlers(final ModuleLoaderModule module) {
+		super(module);
 		this.moduleRef = module;
-		this.paginationService = this.moduleRef.getGame().getServiceManager().provide(PaginationService.class).get();
+		this.completer = new PlayerResolver(module.getGame());
 
-		this.commands.put("gpmodule", CommandSpec.builder()
-				.description(Text.of("Manage GrubsPlugin modules"))
-				.extendedDescription(Text.of("List, enable/disable GrubsPlugin modules"))
-				.child(CommandSpec.builder()
-						.description(Text.of("Enable specified GrubsPlugin module"))
-						.arguments(seq(string(Text.of("moduleName"))))
-						.executor(new EnableSubcommand())
-						.build(),
-					"enable")
-				.child(CommandSpec.builder()
-						.description(Text.of("Disable specified GrubsPlugin module"))
-						.arguments(seq(string(Text.of("moduleName"))))
-						.executor(new DisableSubcommand())
-						.build(),
-					"disable")
-				.executor(new ListSubcommand())
-				.build());
+		this.enableModuleParam = Parameter.string()
+				.key("moduleName")
+				.completer((context, currentInput) -> {
+					final List<String> disabled = new ArrayList<>();
+					for (final String key : this.moduleRef.allModules.keySet()) {
+						if (!this.moduleRef.activeModules.containsKey(key)) {
+							disabled.add(key);
+						}
+					}
+					return this.completer.completeNames(disabled, currentInput);
+				})
+				.build();
+
+		this.disableModuleParam = Parameter.string()
+				.key("moduleName")
+				.completer((context, currentInput) ->
+						this.completer.completeNames(this.moduleRef.activeModules.keySet(), currentInput))
+				.build();
+
+		final Command.Parameterized enableCmd = Command.builder()
+				.shortDescription(Component.text("Enable specified GrubsPlugin module"))
+				.addParameter(this.enableModuleParam)
+				.executor(new EnableSubcommand())
+				.build();
+
+		final Command.Parameterized disableCmd = Command.builder()
+				.shortDescription(Component.text("Disable specified GrubsPlugin module"))
+				.addParameter(this.disableModuleParam)
+				.executor(new DisableSubcommand())
+				.build();
+
+		this.addCommand("gpmodule", Command.builder()
+				.permission("grubsplugin.command.gpmodule")
+				.shortDescription(Component.text("Manage GrubsPlugin modules"))
+				.extendedDescription(Component.text("List, enable/disable GrubsPlugin modules"))
+				.addChild(enableCmd, "enable")
+				.addChild(disableCmd, "disable")
+				.executor(new ListSubcommand()));
 	}
-
 
 	private class ListSubcommand implements CommandExecutor {
 
 		@Override
-		public CommandResult execute(CommandSource src, CommandContext args) throws CommandException {
-			ArrayList<Text> contents = new ArrayList<Text>();
-			for (String key : moduleRef.allModules.keySet()) {
-				boolean enabled = moduleRef.activeModules.containsKey(key);
-				String statusText = enabled ? "[X]" : "[ ]";
-				String actionText = enabled ? "Disable" : "Enable";
-				String commandText = "/gpmodule " + (enabled ? "disable" : "enable") + " " + key;
-				Text pageItem = Text.builder(statusText)
-						.append(Text.of(" "))
-						.append(Text.of(key))
-						.append(Text.of(" | "))
+		public CommandResult execute(final CommandContext context) {
+			final List<Component> contents = new ArrayList<>();
+			for (final String key : moduleRef.allModules.keySet()) {
+				final boolean enabled = moduleRef.activeModules.containsKey(key);
+				final String statusText = enabled ? "[X]" : "[ ]";
+				final String actionText = enabled ? "Disable" : "Enable";
+				final String commandText = "/gpmodule " + (enabled ? "disable" : "enable") + " " + key;
+
+				final Component pageItem = Component.text()
+						.append(Component.text(statusText + " " + key + " | "))
 						.append(
-							Text.builder(actionText)
-								.color(enabled ? TextColors.DARK_RED : TextColors.GREEN)
-								.onClick(TextActions.runCommand(commandText))
-								.build()
+								Component.text(actionText, enabled ? NamedTextColor.DARK_RED : NamedTextColor.GREEN)
+										.clickEvent(ClickEvent.runCommand(commandText))
 						)
 						.build();
 				contents.add(pageItem);
 			}
 
-			paginationService.builder()
-				.title(Text.of("GrubsPlugin Modules"))
-				.contents(contents)
-				.sendTo(src);
+			PaginationList.builder()
+					.title(Component.text("GrubsPlugin Modules"))
+					.contents(contents)
+					.sendTo(context.cause().audience());
 
 			return CommandResult.success();
 		}
-
 	}
 
 	private class EnableSubcommand implements CommandExecutor {
 
 		@Override
-		public CommandResult execute(CommandSource src, CommandContext args) throws CommandException {
-			Optional<String> optModuleName = args.getOne("moduleName");
-			if (!optModuleName.isPresent()) {
-				throw new CommandException(Text.of("A module name is required!"));
-			}
-			else {
-				String moduleName = optModuleName.get();
+		public CommandResult execute(final CommandContext context) {
+			final String moduleName = context.requireOne(enableModuleParam);
 
-				if (!moduleRef.allModules.containsKey(moduleName)) {
-					src.sendMessage(Text.of("Unknown module [" + moduleName + "]."));
-					return CommandResult.success();
-				}
-
-				if (moduleRef.activeModules.containsKey(moduleName)) {
-					src.sendMessage(Text.of("Module [" + moduleName + "] already enabled."));
-					return CommandResult.success();
-				}
-
-				AbstractGrubsModule gm = moduleRef.allModules.get(moduleName);
-				moduleRef.activeModules.put(moduleName, gm);
-				gm.enable();
-				src.sendMessage(Text.of("Module [" + moduleName + "] enabled."));
+			if (!moduleRef.allModules.containsKey(moduleName)) {
+				context.sendMessage(Component.text("Unknown module [" + moduleName + "]."));
 				return CommandResult.success();
 			}
 
-		}
+			if (moduleRef.activeModules.containsKey(moduleName)) {
+				context.sendMessage(Component.text("Module [" + moduleName + "] already enabled."));
+				return CommandResult.success();
+			}
 
+			final AbstractGrubsModule gm = moduleRef.allModules.get(moduleName);
+			moduleRef.activeModules.put(moduleName, gm);
+			gm.enable();
+			moduleRef.saveActiveModules();
+			context.sendMessage(Component.text("Module [" + moduleName + "] enabled."));
+			return CommandResult.success();
+		}
 	}
 
 	private class DisableSubcommand implements CommandExecutor {
 
 		@Override
-		public CommandResult execute(CommandSource src, CommandContext args) throws CommandException {
-			Optional<String> optModuleName = args.getOne("moduleName");
-			if (!optModuleName.isPresent()) {
-				throw new CommandException(Text.of("A module name is required!"));
-			}
-			else {
-				String moduleName = optModuleName.get();
+		public CommandResult execute(final CommandContext context) {
+			final String moduleName = context.requireOne(disableModuleParam);
 
-				if (!moduleRef.allModules.containsKey(moduleName)) {
-					src.sendMessage(Text.of("Unknown module [" + moduleName + "]."));
-					return CommandResult.success();
-				}
-
-				if (!moduleRef.activeModules.containsKey(moduleName)) {
-					src.sendMessage(Text.of("Module [" + moduleName + "] not enabled."));
-					return CommandResult.success();
-				}
-
-				AbstractGrubsModule gm = moduleRef.allModules.get(moduleName);
-				moduleRef.activeModules.remove(moduleName);
-				gm.disable();
-				src.sendMessage(Text.of("Module [" + moduleName + "] disabled."));
+			if (!moduleRef.allModules.containsKey(moduleName)) {
+				context.sendMessage(Component.text("Unknown module [" + moduleName + "]."));
 				return CommandResult.success();
 			}
 
+			if (!moduleRef.activeModules.containsKey(moduleName)) {
+				context.sendMessage(Component.text("Module [" + moduleName + "] not enabled."));
+				return CommandResult.success();
+			}
+
+			final AbstractGrubsModule gm = moduleRef.allModules.get(moduleName);
+			moduleRef.activeModules.remove(moduleName);
+			gm.disable();
+			moduleRef.saveActiveModules();
+			context.sendMessage(Component.text("Module [" + moduleName + "] disabled."));
+			return CommandResult.success();
 		}
-
 	}
-
 }

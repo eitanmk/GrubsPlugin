@@ -1,5 +1,6 @@
 package com.selfequalsthis.grubsplugin.module;
 
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 
@@ -22,30 +23,30 @@ public abstract class AbstractGrubsModule extends AbstractGrubsComponent {
 		}
 
 		ArrayList<String> listenerData = this.getEventListenerData(listeners);
-		if (listenerData == null || listenerData.size() == 0) {
+		if (listenerData == null || listenerData.isEmpty()) {
 			return;
 		}
 		for (String data : listenerData) {
 			this.log("Listening to " + data);
 		}
 
-		this.game.getEventManager().registerListeners(this.pluginRef, listeners);
+		this.game.eventManager().registerListeners(this.container, listeners, MethodHandles.lookup());
 	}
 	
 	protected void unregisterEventHandlers(AbstractGrubsEventListeners listeners) {
 		ArrayList<String> listenerData = this.getEventListenerData(listeners);
-		if (listenerData == null || listenerData.size() == 0) {
+		if (listenerData == null || listenerData.isEmpty()) {
 			return;
 		}
 		for (String data : listenerData) {
 			this.log("Stopped listening to " + data);
 		}
 
-		this.game.getEventManager().unregisterListeners(listeners);
+		this.game.eventManager().unregisterListeners(listeners);
 	}
 	
 	private ArrayList<String> getEventListenerData(AbstractGrubsEventListeners listener) {
-		ArrayList<String> ret = new ArrayList<String>();
+		ArrayList<String> ret = new ArrayList<>();
 		Method[] methods;
 
 		try {
@@ -56,15 +57,14 @@ public abstract class AbstractGrubsModule extends AbstractGrubsComponent {
 			return null;
 		}
 
-		for (int i = 0; i < methods.length; i++) {
-			Method method = methods[i];
-			Listener eh = method.getAnnotation(Listener.class);
-			if (eh == null) continue;
-			Class<?> checkClass = method.getParameterTypes()[0];
-			String eventClassName = checkClass.getName();
-			String eventType = eventClassName.substring(eventClassName.lastIndexOf(".") + 1);
-			ret.add(eventType);
-		}
+        for (Method method : methods) {
+            Listener eh = method.getAnnotation(Listener.class);
+            if (eh == null) continue;
+            Class<?> checkClass = method.getParameterTypes()[0];
+            String eventClassName = checkClass.getName();
+            String eventType = eventClassName.substring(eventClassName.lastIndexOf(".") + 1);
+            ret.add(eventType);
+        }
 
 		return ret;
 	}
