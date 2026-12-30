@@ -9,13 +9,15 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Properties;
 
+import com.selfequalsthis.grubsplugin.GrubsPlugin;
+import com.selfequalsthis.grubsplugin.module.AbstractGrubsModule;
+import com.selfequalsthis.grubsplugin.module.gameinfo.GameInfoModule;
+import com.selfequalsthis.grubsplugin.module.teleport.TeleportModule;
 import org.spongepowered.api.Game;
 import org.spongepowered.api.command.Command;
 import org.spongepowered.api.event.lifecycle.RegisterCommandEvent;
 
-import com.selfequalsthis.grubsplugin.GrubsPlugin;
-import com.selfequalsthis.grubsplugin.module.AbstractGrubsModule;
-import com.selfequalsthis.grubsplugin.module.teleport.TeleportModule;
+
 
 public class ModuleLoaderModule extends AbstractGrubsModule {
 
@@ -35,6 +37,7 @@ public class ModuleLoaderModule extends AbstractGrubsModule {
 		this.commandHandlers = new ModuleLoaderCommandHandlers(this);
 
 		// all new modules need to be listed here
+		this.allModules.put("gameinfo", new GameInfoModule(plugin, game));
 		this.allModules.put("teleport", new TeleportModule(plugin, game));
 	}
 

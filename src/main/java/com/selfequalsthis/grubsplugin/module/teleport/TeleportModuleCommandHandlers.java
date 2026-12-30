@@ -303,7 +303,6 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 		}
 	}
 
-
 	private class TpinfoCommand implements CommandExecutor {
 		@Override
 		public CommandResult execute(final CommandContext context) {
