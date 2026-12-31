@@ -60,8 +60,7 @@ public class ModuleLoaderCommandHandlers extends AbstractGrubsCommandHandlers {
 				.executor(new DisableSubcommand())
 				.build();
 
-		this.addCommand("gpmodule", Command.builder()
-				.permission("grubsplugin.command.gpmodule")
+		this.addCommand("gpmodule", "grubsplugin.command.gpmodule", Command.builder()
 				.shortDescription(Component.text("Manage GrubsPlugin modules"))
 				.extendedDescription(Component.text("List, enable/disable GrubsPlugin modules"))
 				.addChild(enableCmd, "enable")

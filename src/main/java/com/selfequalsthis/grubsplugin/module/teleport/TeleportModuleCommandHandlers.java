@@ -84,27 +84,23 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 				.addParameter(this.gotoTargetParam)
 				.executor(new GotoCommand()));
 
-		this.addCommand("fetch", Command.builder()
-				.permission("grubsplugin.command.fetch")
+		this.addCommand("fetch", "grubsplugin.command.fetch", Command.builder()
 				.shortDescription(Component.text("Teleports a named player to the current position."))
 				.addParameter(this.onlinePlayerParam)
 				.executor(new FetchCommand()));
 
-		this.addCommand("send", Command.builder()
-				.permission("grubsplugin.command.send")
+		this.addCommand("send", "grubsplugin.command.send", Command.builder()
 				.shortDescription(Component.text("Teleport named player to another user or a saved preset."))
 				.addParameter(this.onlinePlayerParam)
 				.addParameter(this.sendDestParam)
 				.executor(new SendCommand()));
 
-		this.addCommand("tpset", Command.builder()
-				.permission("grubsplugin.command.tpset")
+		this.addCommand("tpset", "grubsplugin.command.tpset", Command.builder()
 				.shortDescription(Component.text("Create a new preset with the given name for the current position."))
 				.addParameter(this.newPresetNameParam)
 				.executor(new TpsetCommand()));
 
-		this.addCommand("tpdel", Command.builder()
-				.permission("grubsplugin.command.tpdel")
+		this.addCommand("tpdel", "grubsplugin.command.tpdel", Command.builder()
 				.shortDescription(Component.text("Delete a saved preset teleport location."))
 				.addParameter(this.deletablePresetNameParam)
 				.executor(new TpdelCommand()));
