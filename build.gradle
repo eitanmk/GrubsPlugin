@@ -28,7 +28,8 @@ configurations {
 }
 
 dependencies {
-    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testImplementation 'org.mockito:mockito-core:5.14.2'
     compileOnly project(':region-api')
 
@@ -70,8 +71,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 test {
-    scanForTestClasses = false
-    include 'com/selfequalsthis/grubsplugin/*'
+    useJUnitPlatform()
 }
 
 sourceSets {
@@ -80,6 +80,12 @@ sourceSets {
             exclude 'com/selfequalsthis/grubsplugin/module/timelock/**'
             exclude 'com/selfequalsthis/grubsplugin/module/wirelessredstone/**'
             exclude 'com/selfequalsthis/grubsplugin/module/worlds/**'
+            exclude 'com/selfequalsthis/grubsplugin/service/**'
+        }
+    }
+    test {
+        java {
+            // old region tests, kept until the regions port (still JUnit 4)
             exclude 'com/selfequalsthis/grubsplugin/service/**'
         }
     }

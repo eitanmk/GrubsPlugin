@@ -38,46 +38,35 @@ public class TeleportModuleLocation {
 	}
 
 	public boolean fromPropValue(final String propValue) {
-		final String[] parts = propValue.split(",");
-		if (parts.length < 6) {
-			this.moduleRef.log("Malformed location entry: '" + propValue + "'");
+		final TeleportLocationData data;
+		try {
+			data = TeleportLocationData.parse(propValue);
+		} catch (final IllegalArgumentException ex) {
+			this.moduleRef.log("Malformed location entry '" + propValue + "': " + ex.getMessage());
 			return false;
 		}
 
-		final ResourceKey worldKey = ResourceKey.resolve(parts[0]);
+		final ResourceKey worldKey = ResourceKey.resolve(data.worldKey());
 		final Optional<ServerWorld> optWorld = this.game.server().worldManager().world(worldKey);
 		if (optWorld.isEmpty()) {
-			this.moduleRef.log("Unable to find location in world: '" + parts[0] + "'");
+			this.moduleRef.log("Unable to find location in world: '" + data.worldKey() + "'");
 			return false;
 		}
 
 		this.world = optWorld.get();
-		try {
-			this.location = ServerLocation.of(
-					this.world,
-					Double.parseDouble(parts[1]),
-					Double.parseDouble(parts[2]),
-					Double.parseDouble(parts[3])
-			);
-			this.rotation = new Vector3d(
-					Double.parseDouble(parts[4]),
-					Double.parseDouble(parts[5]),
-					0.0
-			);
-		} catch (final NumberFormatException ex) {
-			this.moduleRef.log("Invalid numeric value in location entry: '" + propValue + "'");
-			return false;
-		}
-
+		this.location = ServerLocation.of(this.world, data.x(), data.y(), data.z());
+		this.rotation = new Vector3d(data.pitch(), data.yaw(), 0.0);
 		return true;
 	}
 
 	public String toPropValue() {
-		return this.world.key().asString() + ","
-				+ this.location.x() + ","
-				+ this.location.y() + ","
-				+ this.location.z() + ","
-				+ this.rotation.x() + ","
-				+ this.rotation.y();
+		return new TeleportLocationData(
+				this.world.key().asString(),
+				this.location.x(),
+				this.location.y(),
+				this.location.z(),
+				this.rotation.x(),
+				this.rotation.y()
+		).format();
 	}
 }
