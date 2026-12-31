@@ -1,6 +1,7 @@
 package com.selfequalsthis.grubsplugin.module.teleport;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 import com.selfequalsthis.grubsplugin.util.PlayerResolver;
 import net.kyori.adventure.text.Component;
@@ -15,6 +16,8 @@ import org.spongepowered.api.entity.living.player.server.ServerPlayer;
 import com.selfequalsthis.grubsplugin.command.AbstractGrubsCommandHandlers;
 
 public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers {
+
+	private static final String TPDEL_PERMISSION = "grubsplugin.command.tpdel";
 
 	private final TeleportModule moduleRef;
 	private final Game game;
@@ -100,7 +103,7 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 				.addParameter(this.newPresetNameParam)
 				.executor(new TpsetCommand()));
 
-		this.addCommand("tpdel", "grubsplugin.command.tpdel", Command.builder()
+		this.addCommand("tpdel", TPDEL_PERMISSION, Command.builder()
 				.shortDescription(Component.text("Delete a saved preset teleport location."))
 				.addParameter(this.deletablePresetNameParam)
 				.executor(new TpdelCommand()));
@@ -134,6 +137,10 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 			}
 		}
 		return names;
+	}
+
+	private static String joinSorted(final List<String> names) {
+		return names.stream().sorted(String.CASE_INSENSITIVE_ORDER).collect(Collectors.joining(", "));
 	}
 
 	private TeleportModuleLocation locationOfPlayer(final ServerPlayer player) {
@@ -283,19 +290,21 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 		public CommandResult execute(final CommandContext context) {
 			final String msgIdentifier = "[Teleport] ";
 			final List<String> loadedList = getPublicPresetNames();
-			final List<String> unloadedList = getUnloadedPublicPresetNames();
+			// unloaded presets can only be deleted, so only show them to players who can do that
+			final List<String> unloadedList = context.cause().hasPermission(TPDEL_PERMISSION)
+					? getUnloadedPublicPresetNames()
+					: List.of();
 
-			if (!loadedList.isEmpty() || !unloadedList.isEmpty()) {
-				for (final String preset : loadedList) {
-					context.sendMessage(Component.text(msgIdentifier + preset));
-				}
-				for (final String preset : unloadedList) {
-					context.sendMessage(Component.text(msgIdentifier + preset + " (unloaded)"));
-				}
-				return CommandResult.success();
+			if (loadedList.isEmpty() && unloadedList.isEmpty()) {
+				return CommandResult.error(Component.text(msgIdentifier + "No presets in list."));
 			}
-
-			return CommandResult.error(Component.text(msgIdentifier + "No presets in list."));
+			if (!loadedList.isEmpty()) {
+				context.sendMessage(Component.text(msgIdentifier + "Presets: " + joinSorted(loadedList)));
+			}
+			if (!unloadedList.isEmpty()) {
+				context.sendMessage(Component.text(msgIdentifier + "Unloaded: " + joinSorted(unloadedList)));
+			}
+			return CommandResult.success();
 		}
 	}
 
