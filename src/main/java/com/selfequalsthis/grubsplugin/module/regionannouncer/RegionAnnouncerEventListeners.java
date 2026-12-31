@@ -47,14 +47,29 @@ public class RegionAnnouncerEventListeners extends AbstractGrubsEventListeners {
 			return;
 		}
 
+		this.announceRegionChanges(player, toWorld.key(), toPos);
+	}
+
+	// Without this, players wouldn't see which region they logged in to until they moved to another block
+	@Listener
+	public void onPlayerJoin(final ServerSideConnectionEvent.Join event) {
+		final ServerPlayer player = event.player();
+		this.announceRegionChanges(player, player.world().key(), player.position());
+	}
+
+	@Listener
+	public void onPlayerLeave(final ServerSideConnectionEvent.Leave event) {
+		this.activeRegionsByPlayer.remove(event.player().uniqueId());
+	}
+
+	private void announceRegionChanges(final ServerPlayer player, final ResourceKey worldKey, final Vector3d position) {
 		final Optional<RegionService> optService = RegionServices.get();
 		if (optService.isEmpty()) {
 			return;
 		}
 
-		final ResourceKey worldKey = toWorld.key();
 		final Set<ResourceKey> nowInside = new HashSet<>();
-		for (final Region region : optService.get().regionsAt(worldKey, toPos)) {
+		for (final Region region : optService.get().regionsAt(worldKey, position)) {
 			nowInside.add(region.key());
 		}
 
@@ -74,10 +89,5 @@ public class RegionAnnouncerEventListeners extends AbstractGrubsEventListeners {
 		}
 
 		this.activeRegionsByPlayer.put(player.uniqueId(), nowInside);
-	}
-
-	@Listener
-	public void onPlayerLeave(final ServerSideConnectionEvent.Leave event) {
-		this.activeRegionsByPlayer.remove(event.player().uniqueId());
 	}
 }

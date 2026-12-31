@@ -10,6 +10,10 @@ import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import org.spongepowered.api.ResourceKey;
 import org.spongepowered.api.Sponge;
 import org.spongepowered.api.entity.living.player.server.ServerPlayer;
+import org.spongepowered.api.event.EventListener;
+import org.spongepowered.api.event.EventListenerRegistration;
+import org.spongepowered.api.event.Order;
+import org.spongepowered.api.event.network.ServerSideConnectionEvent;
 import org.spongepowered.api.world.DefaultWorldKeys;
 import org.spongepowered.api.world.server.ServerLocation;
 import org.spongepowered.common.mixin.gametest.ConnectionAccessor_GameTest;
@@ -19,7 +23,7 @@ import org.spongepowered.common.test.gametest.GameTestAssertions;
 import org.spongepowered.common.test.gametest.GameTestGroup;
 import org.spongepowered.math.vector.Vector3d;
 
-// Regression tests for looking up regions in the old world when a player changes worlds.
+// Tests for announcing regions when a player joins, moves or changes worlds.
 // They rely on the region hardcoded in GrubsRegions: grubsregions:spawn, in the overworld, x and z from -32 to 32.
 @GameTestGroup("region_announcer")
 public final class RegionAnnouncerGameTests {
@@ -52,7 +56,46 @@ public final class RegionAnnouncerGameTests {
 		helper.succeed();
 	}
 
-	// The player joins inside the region, so go by way of a place outside it to start with nothing announced
+	@GameTest
+	void announcesRegionOnJoinOnlyOnce(final GameTestHelper helper) {
+		final ServerPlayer player = joinAt(helper, INSIDE);
+		assertMessages(helper, "joining inside the region", takeAnnouncements(player), List.of(ENTERING));
+		assertAnnounced(helper, player, DefaultWorldKeys.DEFAULT, INSIDE.add(3, 0, 3), List.of());
+		assertAnnounced(helper, player, DefaultWorldKeys.DEFAULT, OUTSIDE, List.of(LEAVING));
+		helper.succeed();
+	}
+
+	@GameTest
+	void announcesNothingWhenJoiningOutsideRegions(final GameTestHelper helper) {
+		final ServerPlayer player = joinAt(helper, OUTSIDE);
+		assertMessages(helper, "joining outside the region", takeAnnouncements(player), List.of());
+		assertAnnounced(helper, player, DefaultWorldKeys.DEFAULT, INSIDE, List.of(ENTERING));
+		helper.succeed();
+	}
+
+	// Mock players join at the world spawn, so change the location while they log in
+	private static ServerPlayer joinAt(final GameTestHelper helper, final Vector3d position) {
+		final ServerLocation location = ServerLocation.of(
+				Sponge.server().worldManager().world(DefaultWorldKeys.DEFAULT).orElseThrow(), position);
+		final EventListener<ServerSideConnectionEvent.Login> listener = event -> event.setToLocation(location);
+		Sponge.eventManager().registerListener(EventListenerRegistration.builder(ServerSideConnectionEvent.Login.class)
+				.plugin(Sponge.pluginManager().plugin("grubsplugin").orElseThrow())
+				.order(Order.DEFAULT)
+				.listener(listener)
+				.build());
+
+		final ServerPlayer player;
+		try {
+			player = (ServerPlayer) helper.makeMockServerPlayerInLevel();
+		} finally {
+			Sponge.eventManager().unregisterListeners(listener);
+		}
+		GameTestAssertions.assertTrue(helper, player.position().distance(position) < 1.0E-3,
+				"the player joined at " + player.position() + " instead of " + position);
+		return player;
+	}
+
+	// The player joins inside the region, so move out of it first and drop the messages from joining and leaving
 	private static ServerPlayer playerAt(final GameTestHelper helper, final ResourceKey world, final Vector3d position) {
 		final ServerPlayer player = (ServerPlayer) helper.makeMockServerPlayerInLevel();
 		move(helper, player, DefaultWorldKeys.DEFAULT, OUTSIDE.add(5, 0, 5));
@@ -64,9 +107,13 @@ public final class RegionAnnouncerGameTests {
 	private static void assertAnnounced(final GameTestHelper helper, final ServerPlayer player,
 			final ResourceKey world, final Vector3d position, final List<String> expected) {
 		move(helper, player, world, position);
-		final List<String> announced = takeAnnouncements(player);
+		assertMessages(helper, "moving to " + position + " in " + world, takeAnnouncements(player), expected);
+	}
+
+	private static void assertMessages(final GameTestHelper helper, final String action,
+			final List<String> announced, final List<String> expected) {
 		GameTestAssertions.assertTrue(helper, announced.equals(expected),
-				"moving to " + position + " in " + world + ": expected " + expected + " but got " + announced);
+				action + ": expected " + expected + " but got " + announced);
 	}
 
 	private static void move(final GameTestHelper helper, final ServerPlayer player, final ResourceKey world, final Vector3d position) {
