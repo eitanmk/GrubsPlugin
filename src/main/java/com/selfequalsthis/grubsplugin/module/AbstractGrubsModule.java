@@ -18,7 +18,7 @@ public abstract class AbstractGrubsModule extends AbstractGrubsComponent {
 
 	protected void registerEventHandlers(AbstractGrubsEventListeners listeners) {
 		if (listeners == null) {
-			this.log("Event listener class is null! Don't forget to instantiate it!");
+			this.logger.error("Event listener class is null! Don't forget to instantiate it!");
 			return;
 		}
 
@@ -27,7 +27,7 @@ public abstract class AbstractGrubsModule extends AbstractGrubsComponent {
 			return;
 		}
 		for (String data : listenerData) {
-			this.log("Listening to " + data);
+			this.logger.debug("Listening to {}", data);
 		}
 
 		this.game.eventManager().registerListeners(this.container, listeners, MethodHandles.lookup());
@@ -39,7 +39,7 @@ public abstract class AbstractGrubsModule extends AbstractGrubsComponent {
 			return;
 		}
 		for (String data : listenerData) {
-			this.log("Stopped listening to " + data);
+			this.logger.debug("Stopped listening to {}", data);
 		}
 
 		this.game.eventManager().unregisterListeners(listeners);
@@ -53,7 +53,7 @@ public abstract class AbstractGrubsModule extends AbstractGrubsComponent {
 			methods = listener.getClass().getDeclaredMethods();
 		}
 		catch (NoClassDefFoundError e) {
-			this.log("Could not find listener class: " + listener.getClass());
+			this.logger.error("Failed to inspect listener class {}", listener.getClass(), e);
 			return null;
 		}
 

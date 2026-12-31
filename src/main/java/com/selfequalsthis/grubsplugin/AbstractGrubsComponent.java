@@ -28,8 +28,8 @@ public abstract class AbstractGrubsComponent {
 
 	protected AbstractGrubsCommandHandlers commandHandlers = null;
 
-	public void log(final String msg) {
-        this.logger.info(msg);
+	public Logger getLogger() {
+		return this.logger;
 	}
 
 	public Game getGame() {
@@ -47,12 +47,12 @@ public abstract class AbstractGrubsComponent {
 
 		final Map<String, Command.Parameterized> commands = this.commandHandlers.getCommands();
 		if (commands.isEmpty()) {
-			this.log("No commands to register.");
+			this.logger.debug("No commands to register.");
 			return;
 		}
 
 		for (final Map.Entry<String, Command.Parameterized> entry : commands.entrySet()) {
-			this.log("Binding command '" + entry.getKey() + "'");
+			this.logger.debug("Binding command '{}'", entry.getKey());
 			event.register(this.container, entry.getValue(), entry.getKey());
 		}
 	}
@@ -64,26 +64,26 @@ public abstract class AbstractGrubsComponent {
 	protected void registerCommands(final AbstractGrubsCommandHandlers commandHandlers) {
 		this.commandHandlers = commandHandlers;
 		if (commandHandlers == null || commandHandlers.getCommands().isEmpty()) {
-			this.log("No commands to register.");
+			this.logger.debug("No commands to register.");
 			return;
 		}
 
 		this.commandsActive = true;
 		for (final String commandName : commandHandlers.getCommands().keySet()) {
-			this.log("Enabling command '" + commandName + "'");
+			this.logger.debug("Enabling command '{}'", commandName);
 		}
 		this.refreshCommandTrees();
 	}
 
 	protected void unregisterCommands(final AbstractGrubsCommandHandlers commandHandlers) {
 		if (commandHandlers == null || commandHandlers.getCommands().isEmpty()) {
-			this.log("No commands to unregister.");
+			this.logger.debug("No commands to unregister.");
 			return;
 		}
 
 		this.commandsActive = false;
 		for (final String commandName : commandHandlers.getCommands().keySet()) {
-			this.log("Disabling command '" + commandName + "'");
+			this.logger.debug("Disabling command '{}'", commandName);
 		}
 		this.refreshCommandTrees();
 	}
@@ -99,7 +99,7 @@ public abstract class AbstractGrubsComponent {
 
 	public Path getDataFile() {
 		if (this.dataFileName == null) {
-			this.log("No file name set!");
+			this.logger.error("No data file name set!");
 			return null;
 		}
 
@@ -107,12 +107,11 @@ public abstract class AbstractGrubsComponent {
 		final Path dataFile = dataFolder.resolve(this.dataFileName);
 
 		if (Files.notExists(dataFile)) {
-			this.log("Data file '" + dataFile + "' doesn't exist yet. Creating.");
+			this.logger.info("Data file '{}' doesn't exist yet. Creating.", dataFile);
 			try {
 				Files.createDirectories(dataFolder);
 				Files.createFile(dataFile);
 			} catch (final IOException e) {
-				this.log("Error creating '" + dataFile + "'!");
 				this.logger.error("Failed to create data file {}", dataFile, e);
 				return null;
 			}

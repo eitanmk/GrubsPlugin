@@ -116,6 +116,7 @@ public class ModuleLoaderCommandHandlers extends AbstractGrubsCommandHandlers {
 
 			final AbstractGrubsModule gm = moduleRef.allModules.get(moduleName);
 			moduleRef.activeModules.put(moduleName, gm);
+			moduleRef.getLogger().info("Enabling module [{}].", moduleName);
 			gm.enable();
 			moduleRef.saveActiveModules();
 			context.sendMessage(Component.text("Module [" + moduleName + "] enabled."));
@@ -141,6 +142,7 @@ public class ModuleLoaderCommandHandlers extends AbstractGrubsCommandHandlers {
 
 			final AbstractGrubsModule gm = moduleRef.allModules.get(moduleName);
 			moduleRef.activeModules.remove(moduleName);
+			moduleRef.getLogger().info("Disabling module [{}].", moduleName);
 			gm.disable();
 			moduleRef.saveActiveModules();
 			context.sendMessage(Component.text("Module [" + moduleName + "] disabled."));

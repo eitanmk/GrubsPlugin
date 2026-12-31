@@ -42,14 +42,14 @@ public class TeleportModuleLocation {
 		try {
 			data = TeleportLocationData.parse(propValue);
 		} catch (final IllegalArgumentException ex) {
-			this.moduleRef.log("Malformed location entry '" + propValue + "': " + ex.getMessage());
+			this.moduleRef.getLogger().warn("Malformed location entry '{}': {}", propValue, ex.getMessage());
 			return false;
 		}
 
 		final ResourceKey worldKey = ResourceKey.resolve(data.worldKey());
 		final Optional<ServerWorld> optWorld = this.game.server().worldManager().world(worldKey);
 		if (optWorld.isEmpty()) {
-			this.moduleRef.log("Unable to find location in world: '" + data.worldKey() + "'");
+			this.moduleRef.getLogger().warn("Unable to find location in world: '{}'", data.worldKey());
 			return false;
 		}
 

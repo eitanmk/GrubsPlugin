@@ -59,7 +59,7 @@ public class ModuleLoaderModule extends AbstractGrubsModule {
 		for (final String moduleKey : modulesToLoad) {
 			final AbstractGrubsModule gm = this.allModules.get(moduleKey);
 			if (gm != null) {
-				this.log("Enabling module [" + moduleKey + "].");
+				this.logger.info("Enabling module [{}].", moduleKey);
 				this.activeModules.put(moduleKey, gm);
 				gm.enable();
 			}
@@ -68,13 +68,13 @@ public class ModuleLoaderModule extends AbstractGrubsModule {
 
 	@Override
 	public void disable() {
-		this.log("Saving loaded modules list.");
+		this.logger.debug("Saving loaded modules list.");
 		this.saveActiveModules();
 
-		this.log("Uninitializing modules.");
+		this.logger.debug("Uninitializing modules.");
 		for (final String moduleKey : this.activeModules.keySet()) {
 			final AbstractGrubsModule gm = this.activeModules.get(moduleKey);
-			this.log("Disabling module [" + moduleKey + "].");
+			this.logger.info("Disabling module [{}].", moduleKey);
 			gm.disable();
 		}
 		this.activeModules.clear();
@@ -95,18 +95,18 @@ public class ModuleLoaderModule extends AbstractGrubsModule {
 				final String moduleSettingsStr = modulesToLoad.getProperty(this.moduleSettingKey);
 				if (moduleSettingsStr != null) {
 					if (moduleSettingsStr.isBlank()) {
-						this.log("Modules to load: (none)");
+						this.logger.info("Modules to load: (none)");
 						return new ArrayList<>();
 					}
-					this.log("Modules to load: " + moduleSettingsStr);
+					this.logger.info("Modules to load: {}", moduleSettingsStr);
 					return new ArrayList<>(Arrays.asList(moduleSettingsStr.split(",")));
 				}
 			} catch (final Exception e) {
-				this.log("Failed to read properties from modules file.");
+				this.logger.error("Failed to read modules file {}", dataFile, e);
 			}
 		}
 
-		this.log("Loading all modules: " + allModulesList);
+		this.logger.info("Loading all modules: {}", allModulesList);
 		return ret;
 	}
 
@@ -114,19 +114,19 @@ public class ModuleLoaderModule extends AbstractGrubsModule {
 	void saveActiveModules() {
 		final Path dataFile = this.getDataFile();
 		if (dataFile == null) {
-			this.log("Error with data file. Nothing will be saved!");
+			this.logger.error("Error with data file. Nothing will be saved!");
 			return;
 		}
 
 		final String moduleKeySettingsStr = String.join(",", this.activeModules.keySet());
 		final Properties moduleSettings = new Properties();
 		moduleSettings.setProperty(this.moduleSettingKey, moduleKeySettingsStr);
-		this.log("Saving loaded modules: " + moduleKeySettingsStr);
+		this.logger.debug("Saving loaded modules: {}", moduleKeySettingsStr);
 
 		try (OutputStream out = Files.newOutputStream(dataFile)) {
 			moduleSettings.store(out, "List of modules to load on startup");
 		} catch (final Exception e) {
-			this.log("Failed to write module properties file.");
+			this.logger.error("Failed to write modules file {}", dataFile, e);
 		}
 	}
 }
