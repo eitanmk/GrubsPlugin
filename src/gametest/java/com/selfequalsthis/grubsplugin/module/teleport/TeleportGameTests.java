@@ -198,13 +198,53 @@ public final class TeleportGameTests {
 		helper.succeed();
 	}
 
+	@GameTest
+	void unloadedPresetsAreOnlyListedForPlayersWhoCanDeleteThem(final GameTestHelper helper) throws IOException {
+		withOriginalFileRestored(helper, player -> {
+			final String location = "x=1, y=2, z=3, pitch=4, yaw=5 }\n";
+			final String unloaded = "gone { world=\"grubs:not-loaded\", " + location
+					+ "Broken { world=\"grubs:not-loaded\", " + location;
+			loadPresets(helper, player, unloaded
+					+ "village { world=\"minecraft:overworld\", " + location
+					+ "Home { world=\"minecraft:overworld\", " + location);
+			assertMessages(helper, player, "tplist", "[Teleport] Presets: Home, village", "[Teleport] Unloaded: Broken, gone");
+			setPermission(player, "tpdel", Tristate.FALSE);
+			assertMessages(helper, player, "tplist", "[Teleport] Presets: Home, village");
+
+			// nothing gives away that there are only unloaded presets
+			loadPresets(helper, player, unloaded);
+			assertFails(helper, player, "tplist", "[Teleport] No presets in list.");
+			setPermission(player, "tpdel", Tristate.TRUE);
+			assertMessages(helper, player, "tplist", "[Teleport] Unloaded: Broken, gone");
+		});
+		helper.succeed();
+	}
+
+	private static void loadPresets(final GameTestHelper helper, final ServerPlayer player, final String presets) throws IOException {
+		run(helper, player, "gpmodule disable teleport");
+		Files.writeString(file(), "version=1\npresets {\n" + presets + "}\n");
+		assertSucceeds(helper, player, "gpmodule enable teleport", "enabled.");
+	}
+
+	private static void setPermission(final ServerPlayer player, final String command, final Tristate value) {
+		player.transientSubjectData()
+				.setPermission(SubjectData.GLOBAL_CONTEXT, "grubsplugin.command." + command, value)
+				.join();
+	}
+
+	// Checks everything the command sends to the player
+	private static void assertMessages(final GameTestHelper helper, final ServerPlayer player,
+			final String command, final String... expected) {
+		takeMessages(player);
+		run(helper, player, command);
+		GameTestAssertions.assertValueEqual(helper, takeMessages(player), List.of(expected), "messages from /" + command);
+	}
+
 	// Runs the test with a new player, then restores the file and loads it again
 	private static void withOriginalFileRestored(final GameTestHelper helper, final TestBody body) throws IOException {
 		final ServerPlayer player = (ServerPlayer) helper.makeMockServerPlayerInLevel();
 		for (final String command : List.of("gpmodule", "tpset", "tpdel")) {
-			player.transientSubjectData()
-					.setPermission(SubjectData.GLOBAL_CONTEXT, "grubsplugin.command." + command, Tristate.TRUE)
-					.join();
+			setPermission(player, command, Tristate.TRUE);
 		}
 
 		final byte[] original = Files.exists(file()) ? Files.readAllBytes(file()) : null;
