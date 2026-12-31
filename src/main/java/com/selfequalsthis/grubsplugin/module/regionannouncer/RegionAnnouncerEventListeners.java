@@ -16,8 +16,10 @@ import net.kyori.adventure.text.Component;
 import org.spongepowered.api.ResourceKey;
 import org.spongepowered.api.entity.living.player.server.ServerPlayer;
 import org.spongepowered.api.event.Listener;
+import org.spongepowered.api.event.entity.ChangeEntityWorldEvent;
 import org.spongepowered.api.event.entity.MoveEntityEvent;
 import org.spongepowered.api.event.network.ServerSideConnectionEvent;
+import org.spongepowered.api.world.server.ServerWorld;
 import org.spongepowered.math.vector.Vector3d;
 
 public class RegionAnnouncerEventListeners extends AbstractGrubsEventListeners {
@@ -34,9 +36,14 @@ public class RegionAnnouncerEventListeners extends AbstractGrubsEventListeners {
 			return;
 		}
 
+		// This runs before the player moves, so on a world change player.world() is still the old world
+		final ServerWorld toWorld = event instanceof final ChangeEntityWorldEvent worldChange
+				? worldChange.destinationWorld()
+				: player.world();
+
 		final Vector3d fromPos = event.originalPosition();
 		final Vector3d toPos = event.destinationPosition();
-		if (fromPos.toInt().equals(toPos.toInt())) {
+		if (toWorld.key().equals(player.world().key()) && fromPos.toInt().equals(toPos.toInt())) {
 			return;
 		}
 
@@ -45,7 +52,7 @@ public class RegionAnnouncerEventListeners extends AbstractGrubsEventListeners {
 			return;
 		}
 
-		final ResourceKey worldKey = player.world().key();
+		final ResourceKey worldKey = toWorld.key();
 		final Set<ResourceKey> nowInside = new HashSet<>();
 		for (final Region region : optService.get().regionsAt(worldKey, toPos)) {
 			nowInside.add(region.key());
