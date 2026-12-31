@@ -9,11 +9,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.CommonListenerCookie;
 import org.spongepowered.api.Sponge;
 import org.spongepowered.api.command.CommandCause;
 import org.spongepowered.api.command.manager.CommandMapping;
@@ -43,6 +47,7 @@ import org.spongepowered.plugin.PluginContainer;
 public final class TeleportGameTests {
 
 	private static final double TOLERANCE = 1.0E-3;
+	private static final String OTHER_PLAYER = "8c2f0f5e-3a41-4d0b-9a55-0c1d2e3f4a5b";
 
 	@FunctionalInterface
 	private interface TestBody {
@@ -75,7 +80,7 @@ public final class TeleportGameTests {
 			run(helper, player, "goto " + preset);
 			GameTestAssertions.assertValueEqual(helper, player.world().key().asString(), data.worldKey(), "world after /goto");
 			assertAt(helper, player, start, startRotation, "after /goto");
-			final TeleportLocationData last = TeleportLocationData.read(savedFile().node("players", player.name(), "last"));
+			final TeleportLocationData last = TeleportLocationData.read(savedFile().node("players", player.uniqueId().toString(), "last"));
 			assertClose(helper, new Vector3d(last.x(), last.y(), last.z()), away, "saved last position");
 
 			// load it from the file again
@@ -146,7 +151,7 @@ public final class TeleportGameTests {
 			GameTestAssertions.assertFalse(helper, saved.node("presets", next).virtual(), "the new preset was not saved");
 			GameTestAssertions.assertFalse(helper, saved.node("presets", added).virtual(), "the earlier preset was not saved");
 			GameTestAssertions.assertTrue(helper, saved.node("presets", deleted).virtual(), "the deleted preset is still in the file");
-			GameTestAssertions.assertFalse(helper, saved.node("players", player.name(), "last").virtual(), "the last location was not saved");
+			GameTestAssertions.assertFalse(helper, saved.node("players", player.uniqueId().toString(), "last").virtual(), "the last location was not saved");
 		});
 		helper.succeed();
 	}
@@ -165,11 +170,12 @@ public final class TeleportGameTests {
 					+ "list=[1, two]\n"
 					+ "}\n"
 					+ "players {\n"
-					+ "Steve { last { world=\"grubs:not-loaded\", " + location
+					+ "Steve { last { world=\"minecraft:overworld\", " + location + "}\n"
+					+ "\"" + OTHER_PLAYER + "\" { name=Steve, last { world=\"grubs:not-loaded\", " + location
 					+ "quit { world=\"minecraft:overworld\", " + location
 					+ "lst { world=\"minecraft:overworld\", " + location + "}\n"
 					+ "Alex=text\n"
-					+ "\"" + player.name() + "\" { last=broken }\n"
+					+ "\"" + player.uniqueId() + "\" { name=OldName, last=broken }\n"
 					+ "}\n");
 			final ConfigurationNode before = savedFile();
 			assertSucceeds(helper, player, "gpmodule enable teleport", "enabled.");
@@ -187,12 +193,14 @@ public final class TeleportGameTests {
 			run(helper, player, "tpset number");
 			assertSucceeds(helper, player, "tpdel typo", "deleted.");
 			after = savedFile();
-			TeleportLocationData.read(after.node("players", player.name(), "last"));
+			TeleportLocationData.read(after.node("players", player.uniqueId().toString(), "last"));
+			GameTestAssertions.assertValueEqual(helper, after.node("players", player.uniqueId().toString(), "name").getString(), player.name(), "saved name");
 			TeleportLocationData.read(after.node("presets", "number"));
 			GameTestAssertions.assertTrue(helper, after.node("presets", "typo").virtual(), "/tpdel left the preset in the file");
 			assertSameValues(helper, after.node("presets", "other world"), before.node("presets", "other world"), "unloaded world");
 			assertSameValues(helper, after.node("presets", "list"), before.node("presets", "list"), "list");
-			assertSameValues(helper, after.node("players", "Steve"), before.node("players", "Steve"), "other player");
+			assertSameValues(helper, after.node("players", OTHER_PLAYER), before.node("players", OTHER_PLAYER), "other player");
+			assertSameValues(helper, after.node("players", "Steve"), before.node("players", "Steve"), "player that isn't a UUID");
 			assertSameValues(helper, after.node("players", "Alex"), before.node("players", "Alex"), "player that isn't a section");
 		});
 		helper.succeed();
@@ -218,6 +226,57 @@ public final class TeleportGameTests {
 			assertMessages(helper, player, "tplist", "[Teleport] Unloaded: Broken, gone");
 		});
 		helper.succeed();
+	}
+
+	@GameTest
+	void sendUsesTheLocationsOfThePlayerBeingSent(final GameTestHelper helper) throws IOException {
+		withOriginalFileRestored(helper, sender -> {
+			setPermission(sender, "send", Tristate.TRUE);
+			final ServerPlayer target = newPlayerWithUniqueName(helper);
+			final BlockPos origin = helper.absolutePos(BlockPos.ZERO);
+			final Vector3d start = new Vector3d(origin.getX() + 0.5, origin.getY() + 1, origin.getZ() + 0.5);
+			final Vector3d grave = start.add(3, 2, 4);
+			move(sender, start, Vector3d.ZERO);
+			move(target, start.add(1, 0, 1), Vector3d.ZERO);
+
+			// the sender's locations and the preset must not be used
+			run(helper, sender, "gpmodule disable teleport");
+			final String elsewhere = " { world=\"" + sender.world().key().asString() + "\", x=1, y=100, z=1, pitch=0, yaw=0 }\n";
+			Files.writeString(file(), "version=1\n"
+					+ "presets { grave" + elsewhere + "}\n"
+					+ "players {\n"
+					+ "\"" + sender.uniqueId() + "\" { grave" + elsewhere + "quit" + elsewhere + "}\n"
+					+ "\"" + target.uniqueId() + "\" { grave { world=\"" + target.world().key().asString() + "\""
+					+ ", x=" + grave.x() + ", y=" + grave.y() + ", z=" + grave.z() + ", pitch=10, yaw=20 } }\n"
+					+ "}\n");
+			assertSucceeds(helper, sender, "gpmodule enable teleport", "enabled.");
+
+			assertFails(helper, sender, "send " + target.name() + " quit", target.name() + ": No previous quit location found.");
+			assertClose(helper, target.position(), start.add(1, 0, 1), "position after a failed /send");
+
+			run(helper, sender, "send " + target.name() + " grave");
+			assertAt(helper, target, grave, new Vector3d(10, 20, 0), "after /send grave");
+			assertClose(helper, sender.position(), start, "position of the sender");
+
+			// the first /send saved where the player was
+			run(helper, sender, "send " + target.name() + " last");
+			assertClose(helper, target.position(), start.add(1, 0, 1), "position after /send last");
+		});
+		helper.succeed();
+	}
+
+	// Like makeMockServerPlayerInLevel(), but those players all have the same name, so /send can't tell them apart
+	private static ServerPlayer newPlayerWithUniqueName(final GameTestHelper helper) {
+		final UUID id = UUID.randomUUID();
+		final CommonListenerCookie cookie = CommonListenerCookie.createInitial(
+				new GameProfile(id, "sent-" + id.toString().substring(0, 8)), false);
+		final MinecraftServer server = helper.getLevel().getServer();
+		final net.minecraft.server.level.ServerPlayer player = new net.minecraft.server.level.ServerPlayer(
+				server, helper.getLevel(), cookie.gameProfile(), cookie.clientInformation());
+		final Connection connection = new Connection(PacketFlow.SERVERBOUND);
+		new EmbeddedChannel(connection); // connects it
+		server.getPlayerList().placeNewPlayer(connection, player, cookie);
+		return (ServerPlayer) player;
 	}
 
 	private static void loadPresets(final GameTestHelper helper, final ServerPlayer player, final String presets) throws IOException {

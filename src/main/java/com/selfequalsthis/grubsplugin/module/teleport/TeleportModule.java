@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import org.spongepowered.api.Game;
 import org.spongepowered.api.entity.living.player.server.ServerPlayer;
@@ -19,6 +20,7 @@ public class TeleportModule extends AbstractGrubsModule {
 
 	private static final String PRESETS = "presets";
 	private static final String PLAYERS = "players";
+	private static final String NAME = "name";
 
 	// the types of special locations, with the message for players who don't have one
 	public final Map<String, String> playerSpecialLocations = Map.of(
@@ -28,8 +30,11 @@ public class TeleportModule extends AbstractGrubsModule {
 
 	public final Map<String, TeleportModuleLocation> teleportPresets = new HashMap<>();
 
-	// player name -> type -> location
-	private final Map<String, Map<String, TeleportModuleLocation>> playerLocations = new HashMap<>();
+	// player -> type -> location
+	private final Map<UUID, Map<String, TeleportModuleLocation>> playerLocations = new HashMap<>();
+
+	// Only saved to make the file readable, and as of the last time one of the player's locations was saved
+	private final Map<UUID, String> playerNames = new HashMap<>();
 
 	// Entries that can't be used, e.g. because their world isn't loaded. Laid out like the file, and saved with the rest.
 	private ConfigurationNode unloadedEntries = BasicConfigurationNode.root();
@@ -64,6 +69,7 @@ public class TeleportModule extends AbstractGrubsModule {
 	protected void readData(final ConfigurationNode root) {
 		this.teleportPresets.clear();
 		this.playerLocations.clear();
+		this.playerNames.clear();
 		this.unloadedEntries = BasicConfigurationNode.root();
 
 		for (final var preset : root.node(PRESETS).childrenMap().entrySet()) {
@@ -76,20 +82,31 @@ public class TeleportModule extends AbstractGrubsModule {
 		}
 
 		for (final var player : root.node(PLAYERS).childrenMap().entrySet()) {
-			final String name = player.getKey().toString();
+			final String key = player.getKey().toString();
 			if (!player.getValue().isMap()) {
-				this.keepUnloaded(player.getValue(), "not a section", PLAYERS, name);
+				this.keepUnloaded(player.getValue(), "not a section", PLAYERS, key);
+				continue;
+			}
+			final UUID playerId;
+			try {
+				playerId = UUID.fromString(key);
+			} catch (final IllegalArgumentException e) {
+				this.keepUnloaded(player.getValue(), "not a player UUID", PLAYERS, key);
 				continue;
 			}
 			for (final var location : player.getValue().childrenMap().entrySet()) {
 				final String type = location.getKey().toString();
+				if (type.equals(NAME) && location.getValue().raw() instanceof final String name) {
+					this.playerNames.put(playerId, name);
+					continue;
+				}
 				try {
 					if (!this.playerSpecialLocations.containsKey(type)) {
 						throw new IllegalArgumentException("unknown location type");
 					}
-					this.setPlayerLocation(name, type, this.readLocation(location.getValue()));
+					this.setPlayerLocation(playerId, type, this.readLocation(location.getValue()));
 				} catch (final IllegalArgumentException e) {
-					this.keepUnloaded(location.getValue(), e.getMessage(), PLAYERS, name, type);
+					this.keepUnloaded(location.getValue(), e.getMessage(), PLAYERS, playerId.toString(), type);
 				}
 			}
 		}
@@ -113,9 +130,12 @@ public class TeleportModule extends AbstractGrubsModule {
 		for (final var preset : this.teleportPresets.entrySet()) {
 			preset.getValue().toData().write(root.node(PRESETS, preset.getKey()));
 		}
+		for (final var player : this.playerNames.entrySet()) {
+			root.node(PLAYERS, player.getKey().toString(), NAME).set(player.getValue());
+		}
 		for (final var player : this.playerLocations.entrySet()) {
 			for (final var location : player.getValue().entrySet()) {
-				location.getValue().toData().write(root.node(PLAYERS, player.getKey(), location.getKey()));
+				location.getValue().toData().write(root.node(PLAYERS, player.getKey().toString(), location.getKey()));
 			}
 		}
 	}
@@ -137,18 +157,21 @@ public class TeleportModule extends AbstractGrubsModule {
 
 	// If saving fails it is only logged, because the player didn't ask for this
 	public void savePlayerSpecialLocation(final ServerPlayer player, final String type) {
-		this.unloadedEntries.node(PLAYERS, player.name(), type).raw(null);
-		this.setPlayerLocation(player.name(), type, TeleportModuleLocation.ofPlayer(player));
+		final UUID playerId = player.uniqueId();
+		this.unloadedEntries.node(PLAYERS, playerId.toString(), type).raw(null);
+		this.unloadedEntries.node(PLAYERS, playerId.toString(), NAME).raw(null);
+		this.playerNames.put(playerId, player.name());
+		this.setPlayerLocation(playerId, type, TeleportModuleLocation.ofPlayer(player));
 		this.saveData();
 	}
 
-	private void setPlayerLocation(final String playerName, final String type, final TeleportModuleLocation location) {
-		this.playerLocations.computeIfAbsent(playerName, name -> new HashMap<>()).put(type, location);
+	private void setPlayerLocation(final UUID playerId, final String type, final TeleportModuleLocation location) {
+		this.playerLocations.computeIfAbsent(playerId, id -> new HashMap<>()).put(type, location);
 	}
 
 	/** Returns null if the player has no such location. */
-	public TeleportModuleLocation getPlayerSpecialLocation(final String playerName, final String type) {
-		return this.playerLocations.getOrDefault(playerName, Map.of()).get(type);
+	public TeleportModuleLocation getPlayerSpecialLocation(final UUID playerId, final String type) {
+		return this.playerLocations.getOrDefault(playerId, Map.of()).get(type);
 	}
 
 	public void teleportPlayer(final ServerPlayer player, final TeleportModuleLocation target) {

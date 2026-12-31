@@ -68,6 +68,7 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 				.key("destination")
 				.completer((context, currentInput) -> {
 					final Set<String> candidates = new LinkedHashSet<>();
+					candidates.addAll(this.moduleRef.playerSpecialLocations.keySet());
 					candidates.addAll(this.moduleRef.teleportPresets.keySet());
 					candidates.addAll(this.playerResolver.onlinePlayerNames());
 					return this.playerResolver.completeNames(candidates, currentInput);
@@ -94,7 +95,7 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 				.executor(new FetchCommand()));
 
 		this.addCommand("send", "grubsplugin.command.send", Command.builder()
-				.shortDescription(Component.text("Teleport named player to another user or a saved preset."))
+				.shortDescription(Component.text("Teleport named player to another user, a saved preset, or their own last, quit or grave location."))
 				.addParameter(this.onlinePlayerParam)
 				.addParameter(this.sendDestParam)
 				.executor(new SendCommand()));
@@ -135,7 +136,7 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 
 			// 1. Special player locations: last, quit, grave
 			if (moduleRef.playerSpecialLocations.containsKey(argName)) {
-				final TeleportModuleLocation targetLoc = moduleRef.getPlayerSpecialLocation(executingPlayer.name(), argName);
+				final TeleportModuleLocation targetLoc = moduleRef.getPlayerSpecialLocation(executingPlayer.uniqueId(), argName);
 				if (targetLoc != null) {
 					moduleRef.teleportPlayer(executingPlayer, targetLoc);
 					return CommandResult.success();
@@ -173,7 +174,9 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 				return CommandResult.success();
 			}
 
-			final TeleportModuleLocation quitLoc = moduleRef.getPlayerSpecialLocation(targetName, "quit");
+			final TeleportModuleLocation quitLoc = playerResolver.cachedPlayerId(targetName)
+					.map(playerId -> moduleRef.getPlayerSpecialLocation(playerId, "quit"))
+					.orElse(null);
 			if (quitLoc != null) {
 				moduleRef.teleportPlayer(executingPlayer, quitLoc);
 				return CommandResult.success();
@@ -201,6 +204,17 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 			final ServerPlayer target = playerResolver.resolveOnlinePlayer(context, onlinePlayerParam);
 
 			final String destQuery = context.requireOne(sendDestParam);
+			// the locations of the player being sent, not of the one running the command
+			if (moduleRef.playerSpecialLocations.containsKey(destQuery)) {
+				final TeleportModuleLocation targetLoc = moduleRef.getPlayerSpecialLocation(target.uniqueId(), destQuery);
+				if (targetLoc != null) {
+					moduleRef.teleportPlayer(target, targetLoc);
+					return CommandResult.success();
+				}
+				return CommandResult.error(Component.text(
+						target.name() + ": " + moduleRef.playerSpecialLocations.get(destQuery)));
+			}
+
 			if (moduleRef.teleportPresets.containsKey(destQuery)) {
 				moduleRef.teleportPlayer(target, moduleRef.teleportPresets.get(destQuery));
 				return CommandResult.success();

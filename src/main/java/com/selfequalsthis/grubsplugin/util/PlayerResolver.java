@@ -5,7 +5,9 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import net.kyori.adventure.text.Component;
 import org.spongepowered.api.Game;
@@ -38,6 +40,11 @@ public class PlayerResolver {
             profile.name().ifPresent(names::add);
         }
         return names;
+    }
+
+    /** Finds an offline player the server remembers. Only looks at saved names, so it never waits for the network. */
+    public Optional<UUID> cachedPlayerId(final String name) {
+        return this.game.server().gameProfileManager().cache().findByName(name).map(GameProfile::uniqueId);
     }
 
     public List<ServerPlayer> matchOnlinePlayers(final String prefix) {
