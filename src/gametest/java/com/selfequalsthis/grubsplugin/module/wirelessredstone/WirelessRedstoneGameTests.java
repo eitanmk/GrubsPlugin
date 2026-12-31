@@ -231,6 +231,33 @@ public final class WirelessRedstoneGameTests {
 				module.checkAll();
 				GameTestAssertions.assertFalse(helper, Files.exists(module.file), "saved the sign again");
 			}
+
+			// other changes are still noticed
+			sign(helper, RECEIVER).setText(sign(helper, RECEIVER).getFrontText().setColor(DyeColor.RED), true);
+			module.checkAll();
+			GameTestAssertions.assertTrue(helper, Files.exists(module.file), "the change was not saved");
+		}
+		helper.succeed();
+	}
+
+	@GameTest
+	void latestSignIsRestoredEveryTime(final GameTestHelper helper) throws IOException {
+		try (TestModule module = new TestModule(helper)) {
+			module.torchReceiver();
+			for (final DyeColor color : List.of(DyeColor.LIME, DyeColor.RED, DyeColor.BLUE)) {
+				power(helper, TRANSMITTER, false);
+				module.tick();
+				sign(helper, RECEIVER).setText(sign(helper, RECEIVER).getFrontText().setColor(color), true);
+				final CompoundTag before = signData(helper, RECEIVER);
+				for (int i = 0; i < 2; i++) {
+					power(helper, TRANSMITTER, true);
+					module.tick();
+					assertTorches(helper, true, false, "powered");
+					power(helper, TRANSMITTER, false);
+					module.tick();
+					GameTestAssertions.assertValueEqual(helper, before, signData(helper, RECEIVER), "restored sign");
+				}
+			}
 		}
 		helper.succeed();
 	}

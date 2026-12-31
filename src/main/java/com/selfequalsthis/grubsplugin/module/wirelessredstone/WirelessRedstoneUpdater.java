@@ -102,10 +102,8 @@ final class WirelessRedstoneUpdater {
 
 		this.updateChangedChannels();
 
-		for (final WirelessSign sign : List.copyOf(this.network().signs())) {
-			if (Math.floorMod(sign.location().hashCode(), CHECK_TICKS) == this.tick) {
-				this.attempt("check", sign.location(), () -> this.check(sign.location()));
-			}
+		for (final WirelessSign.Location location : this.network().signsToCheck(this.tick)) {
+			this.attempt("check", location, () -> this.check(location));
 		}
 		this.tick = (this.tick + 1) % CHECK_TICKS;
 
@@ -129,8 +127,8 @@ final class WirelessRedstoneUpdater {
 			}
 			try {
 				final Optional<ServerLocation> location = WirelessBlocks.ifLoaded(sign.location());
-				if (location.isPresent() && isTorchOf(location.get().block(), sign)) {
-					showSign(sign);
+				if (location.isPresent() && this.isTorchOf(location.get().block(), sign)) {
+					this.showSign(sign);
 				}
 			} catch (final IOException | RuntimeException e) {
 				failed++;
@@ -256,10 +254,10 @@ final class WirelessRedstoneUpdater {
 				}
 				this.lastSeenAsTorch.put(location, true);
 			}
-		} else if (registered.get().role().isReceiver() && isTorchOf(block.block(), registered.get())) {
+		} else if (registered.get().role().isReceiver() && this.isTorchOf(block.block(), registered.get())) {
 			this.lastSeenAsTorch.put(location, true);
 			if (this.network().expectedBlock(registered.get()) == ReceiverBlock.SIGN) {
-				showSign(registered.get());
+				this.showSign(registered.get());
 				this.lastSeenAsTorch.put(location, false);
 			}
 		} else {
@@ -283,7 +281,7 @@ final class WirelessRedstoneUpdater {
 
 		WirelessBlocks.setFirstLine(block, Component.text(label.get().role().label()));
 		final String saved = WirelessBlocks.saveSign(block);
-		if (label.get().equals(sign.label()) && WirelessBlocks.isSameSign(sign.block(), saved)) {
+		if (label.get().equals(sign.label()) && this.module.savedSigns().isSame(sign, saved)) {
 			return Optional.of(sign);
 		}
 		final WirelessSign changed = new WirelessSign(sign.location(), label.get(), saved);
@@ -296,6 +294,7 @@ final class WirelessRedstoneUpdater {
 	private void unregister(final WirelessSign.Location location, final String reason) {
 		final Optional<WirelessSign> sign = this.network().remove(location);
 		final Boolean wasTorch = this.lastSeenAsTorch.remove(location);
+		this.module.savedSigns().remove(location);
 		this.failing.removeIf(failure -> failure.location().equals(location));
 		if (sign.isEmpty()) {
 			return;
@@ -317,12 +316,12 @@ final class WirelessRedstoneUpdater {
 				.ifPresent(player -> player.sendMessage(Component.text(message, NamedTextColor.RED)));
 	}
 
-	private static boolean isTorchOf(final BlockState block, final WirelessSign sign) throws IOException {
-		return WirelessBlocks.isTorchOf(block, WirelessBlocks.loadSign(sign.block()).state());
+	private boolean isTorchOf(final BlockState block, final WirelessSign sign) throws IOException {
+		return WirelessBlocks.isTorchOf(block, this.module.savedSigns().block(sign).state());
 	}
 
-	private static void showSign(final WirelessSign sign) throws IOException {
-		if (!WirelessBlocks.showSign(WirelessBlocks.loadSign(sign.block()))) {
+	private void showSign(final WirelessSign sign) throws IOException {
+		if (!WirelessBlocks.showSign(this.module.savedSigns().block(sign))) {
 			throw new IOException("The torch could not be replaced with the sign");
 		}
 	}

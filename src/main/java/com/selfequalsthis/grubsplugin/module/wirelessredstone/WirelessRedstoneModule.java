@@ -15,6 +15,7 @@ public class WirelessRedstoneModule extends AbstractGrubsModule {
 	private static final String SIGNS = "signs";
 
 	private ChannelNetwork network = new ChannelNetwork();
+	private SavedSigns savedSigns = new SavedSigns();
 
 	// Entries that can't be used. Laid out like the file, and saved with the rest.
 	private ConfigurationNode unloadedEntries = BasicConfigurationNode.root();
@@ -43,6 +44,10 @@ public class WirelessRedstoneModule extends AbstractGrubsModule {
 		return this.network;
 	}
 
+	SavedSigns savedSigns() {
+		return this.savedSigns;
+	}
+
 	WirelessRedstoneUpdater updater() {
 		return this.updater;
 	}
@@ -69,6 +74,7 @@ public class WirelessRedstoneModule extends AbstractGrubsModule {
 	@Override
 	protected void readData(final ConfigurationNode root) {
 		this.network = new ChannelNetwork();
+		this.savedSigns = new SavedSigns();
 		this.unloadedEntries = BasicConfigurationNode.root();
 
 		for (final var world : root.node(SIGNS).childrenMap().entrySet()) {
@@ -81,7 +87,7 @@ public class WirelessRedstoneModule extends AbstractGrubsModule {
 				final String position = entry.getKey().toString();
 				try {
 					final WirelessSign sign = WirelessSign.read(worldKey, position, entry.getValue());
-					checkBlock(sign);
+					this.checkBlock(sign);
 					this.network.put(sign);
 				} catch (final IOException | RuntimeException e) {
 					this.keepUnloaded(entry.getValue(), e.getMessage(), SIGNS, worldKey, position);
@@ -92,8 +98,8 @@ public class WirelessRedstoneModule extends AbstractGrubsModule {
 		this.logger.info("Loaded {} signs.", this.network.signs().size());
 	}
 
-	private static void checkBlock(final WirelessSign sign) throws IOException {
-		final BlockSnapshot block = WirelessBlocks.loadSign(sign.block());
+	private void checkBlock(final WirelessSign sign) throws IOException {
+		final BlockSnapshot block = this.savedSigns.block(sign);
 		final WirelessSign.Location location = new WirelessSign.Location(block.world().asString(),
 				block.position().x(), block.position().y(), block.position().z());
 		// or the sign would be restored somewhere else

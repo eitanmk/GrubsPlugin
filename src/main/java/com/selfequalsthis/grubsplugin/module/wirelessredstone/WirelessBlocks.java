@@ -135,11 +135,11 @@ final class WirelessBlocks {
 	}
 
 	/**
-	 * Whether two signs returned by saveSign are the same. The order of the data in the text doesn't matter,
-	 * and neither does which players Sponge says placed or last affected the sign.
+	 * Whether two signs returned by loadSign are the same. It doesn't matter which players Sponge says
+	 * placed or last affected the sign.
 	 */
-	static boolean isSameSign(final String saved, final String other) throws IOException {
-		return saved.equals(other) || withoutPlayers(loadSign(saved)).equals(withoutPlayers(loadSign(other)));
+	static boolean isSameSign(final BlockSnapshot sign, final BlockSnapshot other) {
+		return withoutPlayers(sign).equals(withoutPlayers(other));
 	}
 
 	private static DataContainer withoutPlayers(final BlockSnapshot sign) {

@@ -40,10 +40,12 @@ final class ChannelNetwork {
 	private final Map<ChannelKey, Channel> channels = new LinkedHashMap<>();
 	// the last known power of each transmitter; it has no entry until it is read for the first time
 	private final Map<WirelessSign.Location, Boolean> power = new HashMap<>();
+	private final CheckSchedule checks = new CheckSchedule(WirelessRedstoneUpdater.CHECK_TICKS);
 
 	/** Adds a sign, replacing the one that was at its location. */
 	void put(final WirelessSign sign) {
 		final WirelessSign old = this.signs.put(sign.location(), sign);
+		this.checks.add(sign.location());
 		if (old != null && !old.channel().equals(sign.channel())) {
 			this.removeFromChannel(old);
 		}
@@ -58,6 +60,7 @@ final class ChannelNetwork {
 		final WirelessSign sign = this.signs.remove(location);
 		if (sign != null) {
 			this.power.remove(location);
+			this.checks.remove(location);
 			this.removeFromChannel(sign);
 		}
 		return Optional.ofNullable(sign);
@@ -78,6 +81,11 @@ final class ChannelNetwork {
 
 	Collection<WirelessSign> signs() {
 		return Collections.unmodifiableCollection(this.signs.values());
+	}
+
+	/** The signs to compare with the world in this tick, from 0 to CHECK_TICKS - 1. */
+	List<WirelessSign.Location> signsToCheck(final int tick) {
+		return this.checks.at(tick);
 	}
 
 	Set<ChannelKey> channels() {
