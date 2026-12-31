@@ -73,14 +73,17 @@ public final class DataFile {
 		}
 
 		// Convert everything before touching any file. Configurate's own save() replaces the file even if this fails.
-		final CommentedConfigurationNode root = HoconConfigurationLoader.builder().build().createNode();
+		// The header comes from the options of the node, not from the loader that saves it.
+		final CommentedConfigurationNode root = HoconConfigurationLoader.builder()
+				.defaultOptions(options -> options.header(HEADER))
+				.build()
+				.createNode();
 		root.node(VERSION_KEY).set(this.version);
 		writer.run(root);
 		this.validate(root);
 		final StringWriter contents = new StringWriter();
 		HoconConfigurationLoader.builder()
 				.sink(() -> new BufferedWriter(contents))
-				.defaultOptions(options -> options.header(HEADER))
 				.build()
 				.save(root);
 

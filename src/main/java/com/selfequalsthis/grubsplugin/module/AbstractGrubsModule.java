@@ -4,8 +4,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +32,6 @@ public abstract class AbstractGrubsModule {
 	protected PluginContainer container = null;
 	protected Game game = null;
 	protected String logPrefix = "";
-	protected String dataFileName = null;
 	protected boolean commandsActive = false;
 
 	protected AbstractGrubsCommandHandlers commandHandlers = null;
@@ -207,29 +204,6 @@ public abstract class AbstractGrubsModule {
 		for (final ServerPlayer player : Sponge.server().onlinePlayers()) {
 			Sponge.server().commandManager().updateCommandTreeForPlayer(player);
 		}
-	}
-
-	public Path getDataFile() {
-		if (this.dataFileName == null) {
-			this.logger.error("No data file name set!");
-			return null;
-		}
-
-		final Path dataFolder = this.pluginRef.getDataFolder();
-		final Path dataFile = dataFolder.resolve(this.dataFileName);
-
-		if (Files.notExists(dataFile)) {
-			this.logger.info("Data file '{}' doesn't exist yet. Creating.", dataFile);
-			try {
-				Files.createDirectories(dataFolder);
-				Files.createFile(dataFile);
-			} catch (final IOException e) {
-				this.logger.error("Failed to create data file {}", dataFile, e);
-				return null;
-			}
-		}
-
-		return dataFile;
 	}
 
 	/**

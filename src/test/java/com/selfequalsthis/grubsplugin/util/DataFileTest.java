@@ -72,6 +72,13 @@ class DataFileTest {
 	}
 
 	@Test
+	void savedFileStartsWithAWarningForEditors() throws IOException {
+		this.data.load(root -> { });
+		this.data.save(root -> { });
+		assertTrue(Files.readString(this.file).startsWith("# Disable the module before editing this file"));
+	}
+
+	@Test
 	void saveReplacesTheContentsAndLeavesNoTemporaryFile() throws IOException {
 		Files.writeString(this.file, VALID);
 		Files.writeString(this.temporaryFile, "left over from an interrupted save, longer than the new contents ".repeat(20));

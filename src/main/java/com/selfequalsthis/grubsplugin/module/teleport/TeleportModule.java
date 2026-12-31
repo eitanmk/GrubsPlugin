@@ -1,14 +1,15 @@
 package com.selfequalsthis.grubsplugin.module.teleport;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.*;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 import org.spongepowered.api.Game;
 import org.spongepowered.api.entity.living.player.server.ServerPlayer;
+import org.spongepowered.configurate.BasicConfigurationNode;
+import org.spongepowered.configurate.ConfigurationNode;
 import org.spongepowered.math.vector.Vector3d;
 
 import com.selfequalsthis.grubsplugin.GrubsPlugin;
@@ -16,12 +17,22 @@ import com.selfequalsthis.grubsplugin.module.AbstractGrubsModule;
 
 public class TeleportModule extends AbstractGrubsModule {
 
-	public static final String SEPARATOR = "|||";
+	private static final String PRESETS = "presets";
+	private static final String PLAYERS = "players";
 
-	public HashMap<String, String> playerSpecialLocations = new HashMap<>();
-	public HashMap<String, TeleportModuleLocation> teleportPresets = new HashMap<>();
-	private final Properties teleportProperties = new Properties();
-	private final Map<String, String> unloadedPresets = new HashMap<>();
+	// the types of special locations, with the message for players who don't have one
+	public final Map<String, String> playerSpecialLocations = Map.of(
+			"last", "No previous location found.",
+			"quit", "No previous quit location found.",
+			"grave", "No previous death location found.");
+
+	public final Map<String, TeleportModuleLocation> teleportPresets = new HashMap<>();
+
+	// player name -> type -> location
+	private final Map<String, Map<String, TeleportModuleLocation>> playerLocations = new HashMap<>();
+
+	// Entries that can't be used, e.g. because their world isn't loaded. Laid out like the file, and saved with the rest.
+	private ConfigurationNode unloadedEntries = BasicConfigurationNode.root();
 
 	private final TeleportModuleEventListeners eventListeners;
 
@@ -29,133 +40,119 @@ public class TeleportModule extends AbstractGrubsModule {
 		this.pluginRef = plugin;
 		this.container = plugin.getContainer();
 		this.game = game;
-		this.dataFileName = "teleports.dat";
 
 		this.initLogger(plugin, "TeleportModule");
+		this.useDataFile("teleports.conf", 1, PRESETS, PLAYERS);
 
 		this.commandHandlers = new TeleportModuleCommandHandlers(this, this.game);
 		this.eventListeners = new TeleportModuleEventListeners(this);
-
-		this.playerSpecialLocations.put("last", "No previous location found.");
-		this.playerSpecialLocations.put("quit", "No previous quit location found.");
-		this.playerSpecialLocations.put("grave", "No previous death location found.");
 	}
 
 	@Override
 	public void enable() {
 		this.registerCommands(this.commandHandlers);
 		this.registerEventHandlers(this.eventListeners);
-
-		final Path dataFile = this.getDataFile();
-		if (dataFile != null) {
-			this.logger.debug("Loading Teleport presets.");
-			this.loadTeleportPresets();
-			this.logger.info("Loaded {} presets.", this.teleportPresets.size());
-		}
 	}
 
 	@Override
 	public void disable() {
-		this.logger.debug("Saving Teleport presets.");
-		this.saveTeleportPresets();
-
 		this.unregisterCommands(this.commandHandlers);
 		this.unregisterEventHandlers(this.eventListeners);
 	}
 
-	private void loadTeleportPresets() {
-		final Path dataFile = this.getDataFile();
-		if (dataFile == null) {
-			this.logger.error("Error with data file. Nothing can be loaded!");
-			return;
+	@Override
+	protected void readData(final ConfigurationNode root) {
+		this.teleportPresets.clear();
+		this.playerLocations.clear();
+		this.unloadedEntries = BasicConfigurationNode.root();
+
+		for (final var preset : root.node(PRESETS).childrenMap().entrySet()) {
+			final String name = preset.getKey().toString();
+			try {
+				this.teleportPresets.put(name, this.readLocation(preset.getValue()));
+			} catch (final IllegalArgumentException e) {
+				this.keepUnloaded(preset.getValue(), e.getMessage(), PRESETS, name);
+			}
 		}
 
-		this.teleportPresets.clear();
-		this.unloadedPresets.clear();
-		this.teleportProperties.clear();
-
-		try (InputStream in = Files.newInputStream(dataFile)) {
-			this.teleportProperties.load(in);
-
-			for (final String key : this.teleportProperties.stringPropertyNames()) {
-				final String rawValue = this.teleportProperties.getProperty(key);
-
-				final TeleportModuleLocation loc = new TeleportModuleLocation(this, this.game);
-				if (loc.fromPropValue(rawValue)) {
-					this.teleportPresets.put(key, loc);
-				} else {
-					this.logger.warn("Skipping preset '{}' for now (preserving raw entry).", key);
-					this.unloadedPresets.put(key, rawValue);
+		for (final var player : root.node(PLAYERS).childrenMap().entrySet()) {
+			final String name = player.getKey().toString();
+			if (!player.getValue().isMap()) {
+				this.keepUnloaded(player.getValue(), "not a section", PLAYERS, name);
+				continue;
+			}
+			for (final var location : player.getValue().childrenMap().entrySet()) {
+				final String type = location.getKey().toString();
+				try {
+					if (!this.playerSpecialLocations.containsKey(type)) {
+						throw new IllegalArgumentException("unknown location type");
+					}
+					this.setPlayerLocation(name, type, this.readLocation(location.getValue()));
+				} catch (final IllegalArgumentException e) {
+					this.keepUnloaded(location.getValue(), e.getMessage(), PLAYERS, name, type);
 				}
 			}
-		} catch (final IOException ex) {
-			this.logger.error("Error reading Teleport presets file!", ex);
+		}
+
+		this.logger.info("Loaded {} presets.", this.teleportPresets.size());
+	}
+
+	private TeleportModuleLocation readLocation(final ConfigurationNode node) {
+		return TeleportModuleLocation.fromData(TeleportLocationData.read(node), this.game);
+	}
+
+	private void keepUnloaded(final ConfigurationNode node, final String reason, final String... path) {
+		this.logger.warn("Can't use '{}', but keeping it in the file: {}", String.join("/", path), reason);
+		this.unloadedEntries.node((Object[]) path).from(node);
+	}
+
+	@Override
+	protected void writeData(final ConfigurationNode root) throws IOException {
+		root.mergeFrom(this.unloadedEntries);
+
+		for (final var preset : this.teleportPresets.entrySet()) {
+			preset.getValue().toData().write(root.node(PRESETS, preset.getKey()));
+		}
+		for (final var player : this.playerLocations.entrySet()) {
+			for (final var location : player.getValue().entrySet()) {
+				location.getValue().toData().write(root.node(PLAYERS, player.getKey(), location.getKey()));
+			}
 		}
 	}
 
-	public void saveTeleportPresets() {
-		final Path dataFile = this.getDataFile();
-		if (dataFile == null) {
-			this.logger.error("Error with data file. Nothing will be saved!");
-			return;
-		}
-
-		this.teleportProperties.clear();
-
-		for (final Map.Entry<String, String> entry : this.unloadedPresets.entrySet()) {
-			this.teleportProperties.setProperty(entry.getKey(), entry.getValue());
-		}
-
-		for (final String key : this.teleportPresets.keySet()) {
-			final TeleportModuleLocation loc = this.teleportPresets.get(key);
-			this.teleportProperties.setProperty(key, loc.toPropValue());
-		}
-
-		this.logger.debug("Writing Teleport presets file.");
-		try (OutputStream out = Files.newOutputStream(dataFile)) {
-			this.teleportProperties.store(out, "Do NOT edit this file manually!");
-		} catch (final IOException ex) {
-			this.logger.error("Error writing Teleport presets file!", ex);
-		}
+	public boolean removeUnloadedPreset(final String name) {
+		final ConfigurationNode preset = this.unloadedEntries.node(PRESETS, name);
+		final boolean found = !preset.virtual();
+		preset.raw(null);
+		return found;
 	}
 
-	public boolean removeUnloadedPreset(final String key) {
-		return this.unloadedPresets.remove(key) != null;
-	}
-
-	private String getPlayerSpecialLocationKey(final String name, final String type) {
-		if (this.playerSpecialLocations.containsKey(type)) {
-			return name + TeleportModule.SEPARATOR + type;
+	public Set<String> getUnloadedPresetNames() {
+		final Set<String> names = new HashSet<>();
+		for (final Object name : this.unloadedEntries.node(PRESETS).childrenMap().keySet()) {
+			names.add(name.toString());
 		}
-
-		this.logger.warn("Invalid special location type: {}", type);
-		return "";
+		return names;
 	}
 
-	public Set<String> getUnloadedPresetKeys() {
-		return Collections.unmodifiableSet(this.unloadedPresets.keySet());
-	}
-
+	// If saving fails it is only logged, because the player didn't ask for this
 	public void savePlayerSpecialLocation(final ServerPlayer player, final String type) {
-		final String key = this.getPlayerSpecialLocationKey(player.name(), type);
-		if (key.isEmpty()) {
-			return;
-		}
-		final TeleportModuleLocation loc = new TeleportModuleLocation(this, this.game);
-		loc.fromPlayer(player);
-		this.unloadedPresets.remove(key);
-		this.teleportPresets.put(key, loc);
-		this.saveTeleportPresets();
+		this.unloadedEntries.node(PLAYERS, player.name(), type).raw(null);
+		this.setPlayerLocation(player.name(), type, TeleportModuleLocation.ofPlayer(player));
+		this.saveData();
 	}
 
+	private void setPlayerLocation(final String playerName, final String type, final TeleportModuleLocation location) {
+		this.playerLocations.computeIfAbsent(playerName, name -> new HashMap<>()).put(type, location);
+	}
+
+	/** Returns null if the player has no such location. */
 	public TeleportModuleLocation getPlayerSpecialLocation(final String playerName, final String type) {
-		final String key = this.getPlayerSpecialLocationKey(playerName, type);
-		return this.teleportPresets.get(key);
+		return this.playerLocations.getOrDefault(playerName, Map.of()).get(type);
 	}
 
 	public void teleportPlayer(final ServerPlayer player, final TeleportModuleLocation target) {
 		this.savePlayerSpecialLocation(player, "last");
-		final Vector3d rot = target.getRotation() != null ? target.getRotation() : player.rotation();
-		player.setLocationAndRotation(target.getLocation(), rot);
+		player.setLocationAndRotation(target.location(), target.rotation());
 	}
 }

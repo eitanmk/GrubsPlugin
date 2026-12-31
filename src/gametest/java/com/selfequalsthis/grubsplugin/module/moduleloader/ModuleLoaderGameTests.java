@@ -1,13 +1,10 @@
 package com.selfequalsthis.grubsplugin.module.moduleloader;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 
@@ -29,6 +26,8 @@ import org.spongepowered.api.util.Tristate;
 import org.spongepowered.common.test.gametest.GameTest;
 import org.spongepowered.common.test.gametest.GameTestAssertions;
 import org.spongepowered.common.test.gametest.GameTestGroup;
+import org.spongepowered.configurate.CommentedConfigurationNode;
+import org.spongepowered.configurate.hocon.HoconConfigurationLoader;
 import org.spongepowered.plugin.PluginContainer;
 
 import com.selfequalsthis.grubsplugin.GrubsPlugin;
@@ -57,12 +56,11 @@ public final class ModuleLoaderGameTests {
 			GameTestAssertions.assertTrue(helper, savedAsDisabled().contains("teleport"), "not saved as disabled");
 
 			// a preset that is only in the file shows that enabling the module reads it again
-			final Properties presets = readPresets();
-			GameTestAssertions.assertTrue(helper, presets.containsKey(preset), "preset is not in the file");
-			presets.setProperty(addedToFile, presets.getProperty(preset));
-			try (OutputStream out = Files.newOutputStream(dataFile("teleports.dat"))) {
-				presets.store(out, null);
-			}
+			final CommentedConfigurationNode teleports = teleportFile().load();
+			final CommentedConfigurationNode presets = teleports.node("presets");
+			GameTestAssertions.assertTrue(helper, presets.hasChild(preset), "preset is not in the file");
+			presets.node(addedToFile).from(presets.node(preset));
+			teleportFile().save(teleports);
 
 			run(helper, player, "gpmodule enable teleport");
 			for (final String alias : TELEPORT_COMMANDS) {
@@ -72,13 +70,13 @@ public final class ModuleLoaderGameTests {
 
 			// saves every preset the module has loaded
 			run(helper, player, "tpdel " + preset);
-			GameTestAssertions.assertTrue(helper, readPresets().containsKey(addedToFile), "presets were not loaded again");
+			GameTestAssertions.assertTrue(helper, teleportFile().load().node("presets").hasChild(addedToFile), "presets were not loaded again");
 		} finally {
 			run(helper, player, "gpmodule enable teleport"); // only an error if it is already enabled
 			run(helper, player, "tpdel " + preset);
 			run(helper, player, "tpdel " + addedToFile);
 		}
-		GameTestAssertions.assertFalse(helper, readPresets().containsKey(addedToFile), "cleanup left a preset");
+		GameTestAssertions.assertFalse(helper, teleportFile().load().node("presets").hasChild(addedToFile), "cleanup left a preset");
 		helper.succeed();
 	}
 
@@ -158,12 +156,8 @@ public final class ModuleLoaderGameTests {
 		return new ModuleSettings(dataFile("modules.dat")).readDisabled();
 	}
 
-	private static Properties readPresets() throws IOException {
-		final Properties presets = new Properties();
-		try (InputStream in = Files.newInputStream(dataFile("teleports.dat"))) {
-			presets.load(in);
-		}
-		return presets;
+	private static HoconConfigurationLoader teleportFile() {
+		return HoconConfigurationLoader.builder().path(dataFile("teleports.conf")).build();
 	}
 
 	// Registers a listener and a command. Can throw right after that, and always throws in disable().

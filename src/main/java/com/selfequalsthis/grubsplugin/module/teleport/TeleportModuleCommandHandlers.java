@@ -44,7 +44,7 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 		this.existingPresetNameParam = Parameter.string()
 				.key("name")
 				.completer((context, currentInput) ->
-						this.playerResolver.completeNames(this.getPublicPresetNames(), currentInput))
+						this.playerResolver.completeNames(this.moduleRef.teleportPresets.keySet(), currentInput))
 				.build();
 
 		this.gotoTargetParam = Parameter.string()
@@ -52,7 +52,7 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 				.completer((context, currentInput) -> {
 					final Set<String> candidates = new LinkedHashSet<>();
 					candidates.addAll(this.moduleRef.playerSpecialLocations.keySet());
-					candidates.addAll(this.getPublicPresetNames());
+					candidates.addAll(this.moduleRef.teleportPresets.keySet());
 					candidates.addAll(this.playerResolver.knownPlayerNames());
 					return this.playerResolver.completeNames(candidates, currentInput);
 				})
@@ -68,7 +68,7 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 				.key("destination")
 				.completer((context, currentInput) -> {
 					final Set<String> candidates = new LinkedHashSet<>();
-					candidates.addAll(this.getPublicPresetNames());
+					candidates.addAll(this.moduleRef.teleportPresets.keySet());
 					candidates.addAll(this.playerResolver.onlinePlayerNames());
 					return this.playerResolver.completeNames(candidates, currentInput);
 				})
@@ -77,8 +77,8 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 		this.deletablePresetNameParam = Parameter.string()
 				.key("name")
 				.completer((context, currentInput) -> {
-					final Set<String> candidates = new LinkedHashSet<>(this.getPublicPresetNames());
-					candidates.addAll(this.getUnloadedPublicPresetNames());
+					final Set<String> candidates = new LinkedHashSet<>(this.moduleRef.teleportPresets.keySet());
+					candidates.addAll(this.moduleRef.getUnloadedPresetNames());
 					return this.playerResolver.completeNames(candidates, currentInput);
 				})
 				.build();
@@ -120,34 +120,8 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 	}
 
 
-	private List<String> getPublicPresetNames() {
-		final List<String> names = new ArrayList<>();
-		for (final String key : this.moduleRef.teleportPresets.keySet()) {
-			if (!key.contains(TeleportModule.SEPARATOR)) {
-				names.add(key);
-			}
-		}
-		return names;
-	}
-
-	private List<String> getUnloadedPublicPresetNames() {
-		final List<String> names = new ArrayList<>();
-		for (final String key : this.moduleRef.getUnloadedPresetKeys()) {
-			if (!key.contains(TeleportModule.SEPARATOR)) {
-				names.add(key);
-			}
-		}
-		return names;
-	}
-
-	private static String joinSorted(final List<String> names) {
+	private static String joinSorted(final Collection<String> names) {
 		return names.stream().sorted(String.CASE_INSENSITIVE_ORDER).collect(Collectors.joining(", "));
-	}
-
-	private TeleportModuleLocation locationOfPlayer(final ServerPlayer player) {
-		final TeleportModuleLocation loc = new TeleportModuleLocation(this.moduleRef, this.game);
-		loc.fromPlayer(player);
-		return loc;
 	}
 
 	private class GotoCommand implements CommandExecutor {
@@ -195,7 +169,7 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 			final String targetName = matchedNames.getFirst();
 			final ServerPlayer onlineTarget = game.server().player(targetName).orElse(null);
 			if (onlineTarget != null) {
-				moduleRef.teleportPlayer(executingPlayer, locationOfPlayer(onlineTarget));
+				moduleRef.teleportPlayer(executingPlayer, TeleportModuleLocation.ofPlayer(onlineTarget));
 				return CommandResult.success();
 			}
 
@@ -216,7 +190,7 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 				return CommandResult.error(Component.text("Only players can use /fetch."));
 			}
 			final ServerPlayer target = playerResolver.resolveOnlinePlayer(context, onlinePlayerParam);
-			moduleRef.teleportPlayer(target, locationOfPlayer(executingPlayer));
+			moduleRef.teleportPlayer(target, TeleportModuleLocation.ofPlayer(executingPlayer));
 			return CommandResult.success();
 		}
 	}
@@ -233,7 +207,7 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 			}
 
 			final ServerPlayer dest = playerResolver.resolveOnlinePlayer(context, sendDestParam);
-			moduleRef.teleportPlayer(target, locationOfPlayer(dest));
+			moduleRef.teleportPlayer(target, TeleportModuleLocation.ofPlayer(dest));
 			return CommandResult.success();
 		}
 	}
@@ -251,9 +225,12 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 			}
 
 			moduleRef.removeUnloadedPreset(argName);
-			moduleRef.teleportPresets.put(argName, locationOfPlayer(executingPlayer));
+			moduleRef.teleportPresets.put(argName, TeleportModuleLocation.ofPlayer(executingPlayer));
+			if (!moduleRef.saveData()) {
+				return CommandResult.error(Component.text("Preset '" + argName + "' can be used for now, but could not be saved."
+						+ " It will be lost in a restart unless a later save works."));
+			}
 			context.sendMessage(Component.text("Preset '" + argName + "' saved."));
-			moduleRef.saveTeleportPresets();
 			return CommandResult.success();
 		}
 	}
@@ -266,8 +243,11 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 			final boolean removedUnloaded = moduleRef.removeUnloadedPreset(argName);
 
 			if (removedLoaded || removedUnloaded) {
+				if (!moduleRef.saveData()) {
+					return CommandResult.error(Component.text("Preset '" + argName + "' is gone for now, but the change could not be saved."
+							+ " It will be back after a restart unless a later save works."));
+				}
 				context.sendMessage(Component.text("Preset '" + argName + "' deleted."));
-				moduleRef.saveTeleportPresets();
 				return CommandResult.success();
 			}
 
@@ -279,11 +259,11 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 		@Override
 		public CommandResult execute(final CommandContext context) {
 			final String msgIdentifier = "[Teleport] ";
-			final List<String> loadedList = getPublicPresetNames();
+			final Set<String> loadedList = moduleRef.teleportPresets.keySet();
 			// unloaded presets can only be deleted, so only show them to players who can do that
-			final List<String> unloadedList = context.cause().hasPermission(TPDEL_PERMISSION)
-					? getUnloadedPublicPresetNames()
-					: List.of();
+			final Set<String> unloadedList = context.cause().hasPermission(TPDEL_PERMISSION)
+					? moduleRef.getUnloadedPresetNames()
+					: Set.of();
 
 			if (loadedList.isEmpty() && unloadedList.isEmpty()) {
 				return CommandResult.error(Component.text(msgIdentifier + "No presets in list."));
@@ -306,9 +286,9 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 				final TeleportModuleLocation infoLoc = moduleRef.teleportPresets.get(argName);
 				context.sendMessage(Component.text(
 						argName
-								+ ": x=" + Math.floor(infoLoc.getLocation().x())
-								+ ", z=" + Math.floor(infoLoc.getLocation().z())
-								+ ", y=" + Math.floor(infoLoc.getLocation().y())
+								+ ": x=" + Math.floor(infoLoc.location().x())
+								+ ", z=" + Math.floor(infoLoc.location().z())
+								+ ", y=" + Math.floor(infoLoc.location().y())
 				));
 				return CommandResult.success();
 			}
