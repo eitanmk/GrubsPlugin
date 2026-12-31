@@ -7,14 +7,14 @@ import org.spongepowered.api.command.Command;
 import org.spongepowered.api.command.CommandExecutor;
 import org.spongepowered.api.entity.living.player.server.ServerPlayer;
 
-import com.selfequalsthis.grubsplugin.AbstractGrubsComponent;
+import com.selfequalsthis.grubsplugin.module.AbstractGrubsModule;
 
 public abstract class AbstractGrubsCommandHandlers {
 
-	protected final AbstractGrubsComponent owner;
+	protected final AbstractGrubsModule owner;
 	protected Map<String, Command.Parameterized> commands = new HashMap<>();
 
-	protected AbstractGrubsCommandHandlers(final AbstractGrubsComponent owner) {
+	protected AbstractGrubsCommandHandlers(final AbstractGrubsModule owner) {
 		this.owner = owner;
 	}
 

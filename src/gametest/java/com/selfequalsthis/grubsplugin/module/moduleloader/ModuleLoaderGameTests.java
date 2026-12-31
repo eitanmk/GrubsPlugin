@@ -31,7 +31,6 @@ import org.spongepowered.common.test.gametest.GameTestAssertions;
 import org.spongepowered.common.test.gametest.GameTestGroup;
 import org.spongepowered.plugin.PluginContainer;
 
-import com.selfequalsthis.grubsplugin.AbstractGrubsComponent;
 import com.selfequalsthis.grubsplugin.GrubsPlugin;
 import com.selfequalsthis.grubsplugin.command.AbstractGrubsCommandHandlers;
 import com.selfequalsthis.grubsplugin.event.AbstractGrubsEventListeners;
@@ -198,7 +197,7 @@ public final class ModuleLoaderGameTests {
 
 	private static final class TestCommandHandlers extends AbstractGrubsCommandHandlers {
 
-		private TestCommandHandlers(final AbstractGrubsComponent owner) {
+		private TestCommandHandlers(final AbstractGrubsModule owner) {
 			super(owner);
 			this.addCommand("throwing-module-test", Command.builder()
 					.shortDescription(Component.text("Never registered with Sponge"))
