@@ -52,6 +52,12 @@ public class ModuleLoaderModule extends AbstractGrubsModule {
 	}
 
 	@Override
+	public boolean isCommandDisabled(final String alias) {
+		return super.isCommandDisabled(alias)
+				|| this.allModules.values().stream().anyMatch(module -> module.isCommandDisabled(alias));
+	}
+
+	@Override
 	public void enable() {
 		this.registerCommands(this.commandHandlers);
 

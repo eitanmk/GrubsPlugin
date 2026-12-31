@@ -48,17 +48,15 @@ public class ModuleLoaderCommandHandlers extends AbstractGrubsCommandHandlers {
 						this.completer.completeNames(this.moduleRef.activeModules.keySet(), currentInput))
 				.build();
 
-		final Command.Parameterized enableCmd = Command.builder()
+		final Command.Parameterized enableCmd = this.buildCommand(Command.builder()
 				.shortDescription(Component.text("Enable specified GrubsPlugin module"))
 				.addParameter(this.enableModuleParam)
-				.executor(new EnableSubcommand())
-				.build();
+				.executor(new EnableSubcommand()));
 
-		final Command.Parameterized disableCmd = Command.builder()
+		final Command.Parameterized disableCmd = this.buildCommand(Command.builder()
 				.shortDescription(Component.text("Disable specified GrubsPlugin module"))
 				.addParameter(this.disableModuleParam)
-				.executor(new DisableSubcommand())
-				.build();
+				.executor(new DisableSubcommand()));
 
 		this.addCommand("gpmodule", "grubsplugin.command.gpmodule", Command.builder()
 				.shortDescription(Component.text("Manage GrubsPlugin modules"))

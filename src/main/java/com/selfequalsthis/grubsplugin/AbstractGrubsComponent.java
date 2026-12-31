@@ -32,12 +32,22 @@ public abstract class AbstractGrubsComponent {
 		return this.logger;
 	}
 
+	public GrubsPlugin getPlugin() {
+		return this.pluginRef;
+	}
+
 	public Game getGame() {
 		return this.game;
 	}
 
 	public boolean areCommandsActive() {
 		return this.commandsActive;
+	}
+
+	public boolean isCommandDisabled(final String alias) {
+		return !this.commandsActive
+				&& this.commandHandlers != null
+				&& this.commandHandlers.getCommands().containsKey(alias);
 	}
 
 	public void bindCommands(final RegisterCommandEvent<Command.Parameterized> event) {
