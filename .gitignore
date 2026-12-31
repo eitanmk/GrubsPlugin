@@ -12,3 +12,6 @@ artifact/*
 
 #ignore temp gradle files
 .gradle
+
+#ignore the local test server
+/run/

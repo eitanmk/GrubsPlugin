@@ -19,14 +19,26 @@ repositories {
     mavenCentral()
 }
 
+// other plugins to load alongside this one in runServer
+configurations {
+    devPlugins {
+        canBeConsumed = false
+        transitive = false
+    }
+}
+
 dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.mockito:mockito-core:5.14.2'
     compileOnly project(':region-api')
+
+    devPlugins project(':region-api')
+    devPlugins project(':GrubsRegions')
 }
 
 sponge {
     apiVersion('17.0.0')
+    minecraftVersion('1.21.10') // needed for runServer
     license('MIT') // change if you use a different license
     loader {
         name(PluginLoaders.JAVA_PLAIN)
@@ -47,6 +59,10 @@ sponge {
         }
 
     }
+}
+
+tasks.named('runServer') {
+    classpath(configurations.devPlugins)
 }
 
 tasks.withType(JavaCompile).configureEach {
