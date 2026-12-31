@@ -105,13 +105,11 @@ public class ModuleLoaderCommandHandlers extends AbstractGrubsCommandHandlers {
 			final String moduleName = context.requireOne(enableModuleParam);
 
 			if (!moduleRef.allModules.containsKey(moduleName)) {
-				context.sendMessage(Component.text("Unknown module [" + moduleName + "]."));
-				return CommandResult.success();
+				return CommandResult.error(Component.text("Unknown module [" + moduleName + "]."));
 			}
 
 			if (moduleRef.activeModules.containsKey(moduleName)) {
-				context.sendMessage(Component.text("Module [" + moduleName + "] already enabled."));
-				return CommandResult.success();
+				return CommandResult.error(Component.text("Module [" + moduleName + "] already enabled."));
 			}
 
 			final AbstractGrubsModule gm = moduleRef.allModules.get(moduleName);
@@ -131,13 +129,11 @@ public class ModuleLoaderCommandHandlers extends AbstractGrubsCommandHandlers {
 			final String moduleName = context.requireOne(disableModuleParam);
 
 			if (!moduleRef.allModules.containsKey(moduleName)) {
-				context.sendMessage(Component.text("Unknown module [" + moduleName + "]."));
-				return CommandResult.success();
+				return CommandResult.error(Component.text("Unknown module [" + moduleName + "]."));
 			}
 
 			if (!moduleRef.activeModules.containsKey(moduleName)) {
-				context.sendMessage(Component.text("Module [" + moduleName + "] not enabled."));
-				return CommandResult.success();
+				return CommandResult.error(Component.text("Module [" + moduleName + "] not enabled."));
 			}
 
 			final AbstractGrubsModule gm = moduleRef.allModules.get(moduleName);

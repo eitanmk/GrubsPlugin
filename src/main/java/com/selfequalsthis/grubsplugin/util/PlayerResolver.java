@@ -5,12 +5,12 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.Set;
 
 import net.kyori.adventure.text.Component;
 import org.spongepowered.api.Game;
 import org.spongepowered.api.command.CommandCompletion;
+import org.spongepowered.api.command.exception.CommandException;
 import org.spongepowered.api.command.parameter.CommandContext;
 import org.spongepowered.api.command.parameter.Parameter;
 import org.spongepowered.api.entity.living.player.server.ServerPlayer;
@@ -51,16 +51,18 @@ public class PlayerResolver {
         return matches;
     }
 
-    public Optional<ServerPlayer> resolveOnlinePlayer(
+    /**
+     * @throws CommandException with a message for the player, unless exactly one online player matches
+     */
+    public ServerPlayer resolveOnlinePlayer(
             final CommandContext context,
             final Parameter.Value<String> param
-    ) {
+    ) throws CommandException {
         final String query = context.requireOne(param);
         final List<ServerPlayer> matches = this.matchOnlinePlayers(query);
 
         if (matches.isEmpty()) {
-            context.sendMessage(Component.text("No players matching '" + query + "'."));
-            return Optional.empty();
+            throw new CommandException(Component.text("No players matching '" + query + "'."));
         }
 
         if (matches.size() > 1) {
@@ -68,11 +70,10 @@ public class PlayerResolver {
             for (final ServerPlayer player : matches) {
                 names.add(player.name());
             }
-            context.sendMessage(Component.text("Multiple matches: " + String.join(" ", names)));
-            return Optional.empty();
+            throw new CommandException(Component.text("Multiple matches: " + String.join(" ", names)));
         }
 
-        return Optional.of(matches.getFirst());
+        return matches.getFirst();
     }
 
     public List<CommandCompletion> completeNames(

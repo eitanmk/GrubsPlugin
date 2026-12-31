@@ -9,6 +9,7 @@ import org.spongepowered.api.Game;
 import org.spongepowered.api.command.Command;
 import org.spongepowered.api.command.CommandExecutor;
 import org.spongepowered.api.command.CommandResult;
+import org.spongepowered.api.command.exception.CommandException;
 import org.spongepowered.api.command.parameter.CommandContext;
 import org.spongepowered.api.command.parameter.Parameter;
 import org.spongepowered.api.entity.living.player.server.ServerPlayer;
@@ -188,8 +189,7 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 			}
 
 			if (matchedNames.size() > 1) {
-				context.sendMessage(Component.text("Multiple matches: " + String.join(" ", matchedNames)));
-				return CommandResult.success();
+				return CommandResult.error(Component.text("Multiple matches: " + String.join(" ", matchedNames)));
 			}
 
 			final String targetName = matchedNames.getFirst();
@@ -211,27 +211,20 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 
 	private class FetchCommand implements CommandExecutor {
 		@Override
-		public CommandResult execute(final CommandContext context) {
+		public CommandResult execute(final CommandContext context) throws CommandException {
 			if (!(context.cause().root() instanceof final ServerPlayer executingPlayer)) {
 				return CommandResult.error(Component.text("Only players can use /fetch."));
 			}
-			final Optional<ServerPlayer> optTarget = playerResolver.resolveOnlinePlayer(context, onlinePlayerParam);
-			if (optTarget.isEmpty()) {
-				return CommandResult.success();
-			}
-			moduleRef.teleportPlayer(optTarget.get(), locationOfPlayer(executingPlayer));
+			final ServerPlayer target = playerResolver.resolveOnlinePlayer(context, onlinePlayerParam);
+			moduleRef.teleportPlayer(target, locationOfPlayer(executingPlayer));
 			return CommandResult.success();
 		}
 	}
 
 	private class SendCommand implements CommandExecutor {
 		@Override
-		public CommandResult execute(final CommandContext context) {
-			final Optional<ServerPlayer> optTarget = playerResolver.resolveOnlinePlayer(context, onlinePlayerParam);
-			if (optTarget.isEmpty()) {
-				return CommandResult.success();
-			}
-			final ServerPlayer target = optTarget.get();
+		public CommandResult execute(final CommandContext context) throws CommandException {
+			final ServerPlayer target = playerResolver.resolveOnlinePlayer(context, onlinePlayerParam);
 
 			final String destQuery = context.requireOne(sendDestParam);
 			if (moduleRef.teleportPresets.containsKey(destQuery)) {
@@ -239,11 +232,8 @@ public class TeleportModuleCommandHandlers extends AbstractGrubsCommandHandlers 
 				return CommandResult.success();
 			}
 
-			final Optional<ServerPlayer> optDest = playerResolver.resolveOnlinePlayer(context, sendDestParam);
-			if (optDest.isEmpty()) {
-				return CommandResult.success();
-			}
-			moduleRef.teleportPlayer(target, locationOfPlayer(optDest.get()));
+			final ServerPlayer dest = playerResolver.resolveOnlinePlayer(context, sendDestParam);
+			moduleRef.teleportPlayer(target, locationOfPlayer(dest));
 			return CommandResult.success();
 		}
 	}

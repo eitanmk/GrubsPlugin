@@ -10,6 +10,7 @@ import org.spongepowered.api.block.BlockTypes;
 import org.spongepowered.api.command.Command;
 import org.spongepowered.api.command.CommandExecutor;
 import org.spongepowered.api.command.CommandResult;
+import org.spongepowered.api.command.exception.CommandException;
 import org.spongepowered.api.command.parameter.CommandContext;
 import org.spongepowered.api.command.parameter.Parameter;
 import org.spongepowered.api.entity.living.player.server.ServerPlayer;
@@ -100,15 +101,9 @@ public class GameInfoCommandHandlers extends AbstractGrubsCommandHandlers {
 
 	private class GetCoordsCommand implements CommandExecutor {
 		@Override
-		public CommandResult execute(final CommandContext context) {
+		public CommandResult execute(final CommandContext context) throws CommandException {
 			if (context.hasAny(optionalPlayerParam)) {
-				final Optional<ServerPlayer> optTarget =
-						playerResolver.resolveOnlinePlayer(context, optionalPlayerParam);
-				if (optTarget.isEmpty()) {
-					return CommandResult.success();
-				}
-
-				final ServerPlayer target = optTarget.get();
+				final ServerPlayer target = playerResolver.resolveOnlinePlayer(context, optionalPlayerParam);
 				context.sendMessage(Component.text(
 						target.name() + ": " + gameInfoModule.getCoordsStrFromLocation(target.serverLocation())
 				));
@@ -129,18 +124,12 @@ public class GameInfoCommandHandlers extends AbstractGrubsCommandHandlers {
 
 	private class SendCoordsCommand implements CommandExecutor {
 		@Override
-		public CommandResult execute(final CommandContext context) {
+		public CommandResult execute(final CommandContext context) throws CommandException {
 			if (!(context.cause().root() instanceof final ServerPlayer executingPlayer)) {
 				return CommandResult.error(Component.text("Only players can use /sendcoords."));
 			}
 
-			final Optional<ServerPlayer> optTarget =
-					playerResolver.resolveOnlinePlayer(context, targetPlayerParam);
-			if (optTarget.isEmpty()) {
-				return CommandResult.success();
-			}
-
-			final ServerPlayer target = optTarget.get();
+			final ServerPlayer target = playerResolver.resolveOnlinePlayer(context, targetPlayerParam);
 			final String coords = gameInfoModule.getCoordsStrFromLocation(executingPlayer.serverLocation());
 			target.sendMessage(Component.text(executingPlayer.name() + ": " + coords));
 			context.sendMessage(Component.text("Coordinates sent to " + target.name()));
