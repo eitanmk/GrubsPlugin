@@ -84,6 +84,13 @@ tasks.named('runServer') {
     classpath(configurations.devPlugins)
 }
 
+// signs left over from a failed run would change the blocks of other tests
+tasks.matching { it.name == 'gametest' }.configureEach {
+    doFirst {
+        delete layout.buildDirectory.file('gametest-run/config/grubsplugin/wireless-redstone.conf')
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }

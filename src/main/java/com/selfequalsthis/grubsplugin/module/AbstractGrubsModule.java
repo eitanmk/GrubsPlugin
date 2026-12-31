@@ -49,6 +49,13 @@ public abstract class AbstractGrubsModule {
 	public abstract void disable();
 
 	/**
+	 * Called before the module is stopped because someone turned it off, but not when the server stops.
+	 * The module is stopped even if this throws. Has to leave the module's data alone, like disable().
+	 */
+	public void beforeTurnedOff() {
+	}
+
+	/**
 	 * Loads the module's data, if it has any, and enables the module.
 	 *
 	 * @throws UncheckedIOException if the data can't be read; the module is not enabled then

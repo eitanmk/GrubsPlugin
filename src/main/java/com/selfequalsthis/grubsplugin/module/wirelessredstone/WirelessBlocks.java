@@ -1,22 +1,97 @@
 package com.selfequalsthis.grubsplugin.module.wirelessredstone;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.spongepowered.api.ResourceKey;
+import org.spongepowered.api.Sponge;
 import org.spongepowered.api.block.BlockSnapshot;
 import org.spongepowered.api.block.BlockState;
 import org.spongepowered.api.block.BlockTypes;
+import org.spongepowered.api.data.Keys;
+import org.spongepowered.api.data.persistence.DataContainer;
 import org.spongepowered.api.data.persistence.DataFormats;
+import org.spongepowered.api.data.persistence.DataQuery;
 import org.spongepowered.api.data.persistence.InvalidDataException;
 import org.spongepowered.api.state.EnumStateProperties;
 import org.spongepowered.api.state.StateProperty;
 import org.spongepowered.api.tag.BlockTypeTags;
 import org.spongepowered.api.world.BlockChangeFlags;
 import org.spongepowered.api.world.server.ServerLocation;
+import org.spongepowered.api.world.server.ServerWorld;
 
 /** Reads and changes the blocks of wireless redstone. Nothing else in the module touches blocks. */
 final class WirelessBlocks {
 
+	// How far away reading the power of a block looks at others. Reading one in an unloaded chunk would load it.
+	private static final int POWER_DISTANCE = 2;
+
+	private static final DataQuery SPONGE_DATA = DataQuery.of("UnsafeData", "sponge-data");
+
 	private WirelessBlocks() {
+	}
+
+	static WirelessSign.Location position(final ServerLocation location) {
+		return new WirelessSign.Location(location.worldKey().asString(),
+				location.blockX(), location.blockY(), location.blockZ());
+	}
+
+	/** Finds the block if it and the blocks that can power it are in loaded chunks. Never loads a chunk. */
+	static Optional<ServerLocation> ifLoaded(final WirelessSign.Location location) {
+		final ServerWorld world = Sponge.server().worldManager()
+				.world(ResourceKey.resolve(location.world())).orElse(null);
+		if (world == null) {
+			return Optional.empty();
+		}
+		// a chunk is wider than this, so checking the corners is enough
+		for (final int x : new int[] {location.x() - POWER_DISTANCE, location.x() + POWER_DISTANCE}) {
+			for (final int z : new int[] {location.z() - POWER_DISTANCE, location.z() + POWER_DISTANCE}) {
+				if (!world.isChunkLoadedAtBlock(x, location.y(), z, false)) {
+					return Optional.empty();
+				}
+			}
+		}
+		return Optional.of(ServerLocation.of(world, location.x(), location.y(), location.z()));
+	}
+
+	/** Whether the block or one of its neighbors is powered, as for a lamp. */
+	static boolean isPowered(final ServerLocation location) {
+		return location.get(Keys.IS_INDIRECTLY_POWERED).orElse(false);
+	}
+
+	/**
+	 * Reads the front of a sign. Empty if it has nothing to do with wireless redstone.
+	 *
+	 * @throws IllegalArgumentException if it does, but the channel name isn't allowed; the message is meant for players
+	 */
+	static Optional<SignLabel> readLabel(final ServerLocation sign) {
+		final List<Component> lines = frontLines(sign);
+		return SignLabel.read(plainText(lines.get(0)), plainText(lines.get(1)));
+	}
+
+	static Component firstLine(final ServerLocation sign) {
+		return frontLines(sign).get(0);
+	}
+
+	/** Changes the first line on the front of a sign, and nothing else. */
+	static void setFirstLine(final ServerLocation sign, final Component line) {
+		final List<Component> lines = new ArrayList<>(frontLines(sign));
+		if (!lines.get(0).equals(line)) {
+			lines.set(0, line);
+			sign.blockEntity().orElseThrow().offer(Keys.SIGN_LINES, lines);
+		}
+	}
+
+	private static List<Component> frontLines(final ServerLocation sign) {
+		return sign.blockEntity().orElseThrow().require(Keys.SIGN_LINES);
+	}
+
+	private static String plainText(final Component line) {
+		return PlainTextComponentSerializer.plainText().serialize(line);
 	}
 
 	/** Whether this is a standing or wall sign. Hanging signs don't count. */
@@ -24,10 +99,12 @@ final class WirelessBlocks {
 		return isStandingSign(state) || isWallSign(state);
 	}
 
-	/** Whether this is a torch that a receiver can turn into. It's unlit if the block it is attached to is powered. */
-	static boolean isTorch(final BlockState state) {
-		return state.type().equals(BlockTypes.REDSTONE_TORCH.get())
-				|| state.type().equals(BlockTypes.REDSTONE_WALL_TORCH.get());
+	/** Whether this is the torch that a sign turns into. It's unlit if the block it is attached to is powered. */
+	static boolean isTorchOf(final BlockState state, final BlockState sign) {
+		final BlockState torch = torchFor(sign);
+		return state.type().equals(torch.type())
+				&& state.stateProperty(EnumStateProperties.property_HORIZONTAL_FACING())
+						.equals(torch.stateProperty(EnumStateProperties.property_HORIZONTAL_FACING()));
 	}
 
 	/** Returns the whole sign, including its text and location, as SNBT. */
@@ -57,20 +134,41 @@ final class WirelessBlocks {
 		return sign;
 	}
 
+	/**
+	 * Whether two signs returned by saveSign are the same. The order of the data in the text doesn't matter,
+	 * and neither does which players Sponge says placed or last affected the sign.
+	 */
+	static boolean isSameSign(final String saved, final String other) throws IOException {
+		return saved.equals(other) || withoutPlayers(loadSign(saved)).equals(withoutPlayers(loadSign(other)));
+	}
+
+	private static DataContainer withoutPlayers(final BlockSnapshot sign) {
+		final DataContainer data = sign.toContainer();
+		data.remove(SPONGE_DATA.then("sponge").then("creator_tracked"));
+		// without players, Sponge doesn't write these at all
+		for (final DataQuery parent : List.of(SPONGE_DATA.then("sponge"), SPONGE_DATA)) {
+			if (data.getView(parent).filter(view -> view.keys(false).isEmpty()).isPresent()) {
+				data.remove(parent);
+			}
+		}
+		return data;
+	}
+
 	/** Replaces a sign with a redstone torch that is attached to the same block. The sign is lost unless it was saved. */
 	static boolean showTorch(final ServerLocation location) {
-		final BlockState sign = location.block();
-		final BlockState torch;
+		return location.setBlock(torchFor(location.block()), BlockChangeFlags.DEFAULT_PLACEMENT);
+	}
+
+	private static BlockState torchFor(final BlockState sign) {
 		if (isWallSign(sign)) {
 			// Sponge doesn't support Keys.DIRECTION on redstone wall torches
-			torch = copyProperty(EnumStateProperties.property_HORIZONTAL_FACING(), sign,
+			return copyProperty(EnumStateProperties.property_HORIZONTAL_FACING(), sign,
 					BlockTypes.REDSTONE_WALL_TORCH.get().defaultState());
-		} else if (isStandingSign(sign)) {
-			torch = BlockTypes.REDSTONE_TORCH.get().defaultState();
-		} else {
-			throw new IllegalArgumentException("Not a sign: " + sign.asString());
 		}
-		return location.setBlock(torch, BlockChangeFlags.DEFAULT_PLACEMENT);
+		if (isStandingSign(sign)) {
+			return BlockTypes.REDSTONE_TORCH.get().defaultState();
+		}
+		throw new IllegalArgumentException("Not a sign: " + sign.asString());
 	}
 
 	/** Puts a sign back at its location, whatever block is there now. */

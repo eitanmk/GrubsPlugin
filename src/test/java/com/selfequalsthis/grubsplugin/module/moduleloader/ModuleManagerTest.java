@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -246,6 +247,28 @@ class ModuleManagerTest {
 		assertEquals(State.ENABLED, this.manager.state("second"));
 	}
 
+	@Test
+	void onlyTurningAModuleOffCallsBeforeTurnedOff() {
+		this.manager.enableAll();
+		this.manager.disable("first");
+		this.manager.disable("first"); // already off
+		this.manager.disableAll();
+		assertEquals(List.of("beforeTurnedOff", "disable"), this.first.stopCalls);
+		assertEquals(List.of("disable"), this.second.stopCalls);
+	}
+
+	@Test
+	void moduleThatThrowsBeforeBeingTurnedOffIsStillStopped() throws IOException {
+		this.manager.enableAll();
+		this.first.onBeforeTurnedOff = new IllegalStateException("test");
+		this.first.onDisable = new IllegalStateException("also");
+
+		assertSame(this.first.onBeforeTurnedOff, this.manager.disable("first").moduleError().orElseThrow());
+		assertEquals(1, this.first.disableCalls);
+		assertEquals(State.DISABLED, this.manager.state("first"));
+		assertEquals(Set.of("first"), this.saved());
+	}
+
 	private ModuleManager newManager() {
 		final Map<String, AbstractGrubsModule> modules = new LinkedHashMap<>();
 		modules.put("first", this.first);
@@ -282,6 +305,8 @@ class ModuleManagerTest {
 
 		private Throwable onEnable;
 		private Throwable onDisable;
+		private Throwable onBeforeTurnedOff;
+		private final List<String> stopCalls = new ArrayList<>();
 		private boolean registerNullListener;
 		private int enableCalls;
 		private int disableCalls;
@@ -306,7 +331,14 @@ class ModuleManagerTest {
 		}
 
 		@Override
+		public void beforeTurnedOff() {
+			this.stopCalls.add("beforeTurnedOff");
+			throwIfSet(this.onBeforeTurnedOff);
+		}
+
+		@Override
 		public void disable() {
+			this.stopCalls.add("disable");
 			this.disableCalls++;
 			throwIfSet(this.onDisable);
 		}

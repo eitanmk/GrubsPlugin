@@ -115,7 +115,9 @@ final class ModuleManager {
 		final State state = this.states.get(name);
 		Optional<Throwable> moduleError = Optional.empty();
 		if (state == State.ENABLED) {
-			moduleError = this.stop(name);
+			final Optional<Throwable> turnOffError = this.beforeTurnedOff(name);
+			final Optional<Throwable> stopError = this.stop(name);
+			moduleError = turnOffError.or(() -> stopError); // both are logged
 		} else {
 			// a failed module was already cleaned up when it failed
 			this.states.put(name, State.DISABLED);
@@ -145,6 +147,16 @@ final class ModuleManager {
 			this.states.put(name, State.FAILED);
 			// Don't call stop() here: the module may be half enabled, and must not save anything
 			module.cleanUp();
+			return Optional.of(e);
+		}
+	}
+
+	private Optional<Throwable> beforeTurnedOff(final String name) {
+		try {
+			this.modules.get(name).beforeTurnedOff();
+			return Optional.empty();
+		} catch (final RuntimeException | Error e) {
+			this.logger.error("Module [{}] failed before being disabled.", name, e);
 			return Optional.of(e);
 		}
 	}
