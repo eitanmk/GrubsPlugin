@@ -121,13 +121,13 @@ final class ModuleManager {
 		final AbstractGrubsModule module = this.modules.get(name);
 		this.logger.info("Enabling module [{}].", name);
 		try {
-			module.enable();
+			module.start();
 			this.states.put(name, State.ENABLED);
 			return Optional.empty();
 		} catch (final RuntimeException | Error e) {
 			this.logger.error("Failed to enable module [{}].", name, e);
 			this.states.put(name, State.FAILED);
-			// Don't call disable() here: it may save, and could overwrite good data with what was loaded so far
+			// Don't call stop() here: the module may be half enabled, and must not save anything
 			module.cleanUp();
 			return Optional.of(e);
 		}
@@ -138,7 +138,7 @@ final class ModuleManager {
 		this.logger.info("Disabling module [{}].", name);
 		this.states.put(name, State.DISABLED);
 		try {
-			module.disable();
+			module.stop();
 			return Optional.empty();
 		} catch (final RuntimeException | Error e) {
 			this.logger.error("Module [{}] failed while being disabled.", name, e);

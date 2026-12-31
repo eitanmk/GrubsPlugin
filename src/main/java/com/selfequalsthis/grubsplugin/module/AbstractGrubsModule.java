@@ -1,6 +1,7 @@
 package com.selfequalsthis.grubsplugin.module;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
@@ -18,11 +19,13 @@ import org.spongepowered.api.command.Command;
 import org.spongepowered.api.entity.living.player.server.ServerPlayer;
 import org.spongepowered.api.event.Listener;
 import org.spongepowered.api.event.lifecycle.RegisterCommandEvent;
+import org.spongepowered.configurate.ConfigurationNode;
 import org.spongepowered.plugin.PluginContainer;
 
 import com.selfequalsthis.grubsplugin.GrubsPlugin;
 import com.selfequalsthis.grubsplugin.command.AbstractGrubsCommandHandlers;
 import com.selfequalsthis.grubsplugin.event.AbstractGrubsEventListeners;
+import com.selfequalsthis.grubsplugin.util.DataFile;
 
 public abstract class AbstractGrubsModule {
 
@@ -39,8 +42,93 @@ public abstract class AbstractGrubsModule {
 	// what cleanUp() still has to unregister
 	private final List<AbstractGrubsEventListeners> registeredListeners = new ArrayList<>();
 
+	private DataFile dataFile = null;
+	private boolean unsavedChanges = false;
+
+	/** Registers commands, listeners and so on. The module's data has been loaded by then. */
 	public abstract void enable();
+
+	/** Undoes enable(). Has to leave the module's data alone, because it may still have to be saved. */
 	public abstract void disable();
+
+	/**
+	 * Loads the module's data, if it has any, and enables the module.
+	 *
+	 * @throws UncheckedIOException if the data can't be read; the module is not enabled then
+	 */
+	public final void start() {
+		if (this.dataFile != null) {
+			this.unsavedChanges = false;
+			try {
+				this.dataFile.load(this::readData);
+			} catch (final IOException e) {
+				throw new UncheckedIOException(e.getMessage(), e);
+			}
+		}
+		this.enable();
+	}
+
+	/**
+	 * Disables the module. If the last save failed, tries to save once more.
+	 *
+	 * @throws IllegalStateException if that fails too, so the changes are lost
+	 */
+	public final void stop() {
+		try {
+			this.disable();
+		} catch (final RuntimeException | Error e) {
+			this.saveUnsavedChanges(); // logs it if this fails too
+			throw e;
+		}
+		if (!this.saveUnsavedChanges()) {
+			throw new IllegalStateException("the latest changes could not be saved and are lost");
+		}
+	}
+
+	private boolean saveUnsavedChanges() {
+		return !this.unsavedChanges || this.saveData();
+	}
+
+	/**
+	 * Makes the module load its data from this file when it starts. Call this in the constructor, and
+	 * override readData and writeData.
+	 *
+	 * @param sections the names allowed at the top level of the file
+	 */
+	protected final void useDataFile(final String fileName, final int version, final String... sections) {
+		this.dataFile = new DataFile(this.pluginRef.getDataFolder().resolve(fileName), version, sections);
+	}
+
+	/**
+	 * Replaces the data in memory with the contents of the file, which are empty if there is no file yet.
+	 * Throwing makes the module fail to start, so skip single bad entries, and keep them for writeData.
+	 */
+	protected void readData(final ConfigurationNode root) throws IOException {
+		throw new UnsupportedOperationException("readData is not implemented");
+	}
+
+	/** Writes all of the module's data to an empty root. */
+	protected void writeData(final ConfigurationNode root) throws IOException {
+		throw new UnsupportedOperationException("writeData is not implemented");
+	}
+
+	/**
+	 * Saves the module's data. If that fails, the error is logged and the changes stay in memory, to be
+	 * included in the next save.
+	 *
+	 * @return whether the data was saved
+	 */
+	public final boolean saveData() {
+		this.unsavedChanges = true;
+		try {
+			this.dataFile.save(this::writeData);
+			this.unsavedChanges = false;
+			return true;
+		} catch (final IOException | RuntimeException e) {
+			this.logger.error("Failed to save the module's data. The changes are only in memory.", e);
+			return false;
+		}
+	}
 
 	public Logger getLogger() {
 		return this.logger;

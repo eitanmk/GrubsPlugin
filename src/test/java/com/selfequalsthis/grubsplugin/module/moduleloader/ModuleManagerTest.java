@@ -18,7 +18,9 @@ import org.apache.logging.log4j.LogManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.spongepowered.configurate.ConfigurationNode;
 
+import com.selfequalsthis.grubsplugin.GrubsPlugin;
 import com.selfequalsthis.grubsplugin.module.AbstractGrubsModule;
 import com.selfequalsthis.grubsplugin.module.moduleloader.ModuleManager.State;
 
@@ -185,6 +187,23 @@ class ModuleManagerTest {
 		assertTrue(Files.isDirectory(this.file));
 	}
 
+	@Test
+	void moduleWithUnreadableDataFailsWithoutBeingEnabled() throws IOException {
+		final Path data = this.folder.resolve("second.conf");
+		Files.writeString(data, "");
+		this.second.useTestDataFile(this.folder);
+		this.manager.enableAll();
+		this.assertStates(State.ENABLED, State.FAILED, State.ENABLED);
+		assertEquals(0, this.second.enableCalls);
+
+		this.manager.disableAll();
+		assertEquals("", Files.readString(data));
+
+		Files.writeString(data, "version=1");
+		assertEquals(Optional.empty(), this.manager.enable("second"));
+		assertEquals(State.ENABLED, this.manager.state("second"));
+	}
+
 	private ModuleManager newManager() {
 		final Map<String, AbstractGrubsModule> modules = new LinkedHashMap<>();
 		modules.put("first", this.first);
@@ -213,6 +232,16 @@ class ModuleManagerTest {
 		private boolean registerNullListener;
 		private int enableCalls;
 		private int disableCalls;
+
+		private void useTestDataFile(final Path folder) {
+			this.pluginRef = new GrubsPlugin(null, null, folder, null);
+			this.useDataFile("second.conf", 1);
+		}
+
+		@Override
+		protected void readData(final ConfigurationNode root) {
+			// nothing to read
+		}
 
 		@Override
 		public void enable() {
