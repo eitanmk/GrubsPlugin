@@ -95,7 +95,6 @@ test {
 sourceSets {
     main {
         java {
-            exclude 'com/selfequalsthis/grubsplugin/module/wirelessredstone/**'
             exclude 'com/selfequalsthis/grubsplugin/service/**'
         }
     }
