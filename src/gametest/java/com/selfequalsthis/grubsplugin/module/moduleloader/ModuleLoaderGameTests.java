@@ -3,13 +3,17 @@ package com.selfequalsthis.grubsplugin.module.moduleloader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.kyori.adventure.text.Component;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import org.apache.logging.log4j.LogManager;
 import org.spongepowered.api.Sponge;
 import org.spongepowered.api.command.Command;
@@ -23,6 +27,8 @@ import org.spongepowered.api.event.Listener;
 import org.spongepowered.api.event.command.ExecuteCommandEvent;
 import org.spongepowered.api.service.permission.SubjectData;
 import org.spongepowered.api.util.Tristate;
+import org.spongepowered.common.mixin.gametest.ConnectionAccessor_GameTest;
+import org.spongepowered.common.mixin.gametest.ServerCommonPacketListenerImplAccessor_GameTest;
 import org.spongepowered.common.test.gametest.GameTest;
 import org.spongepowered.common.test.gametest.GameTestAssertions;
 import org.spongepowered.common.test.gametest.GameTestGroup;
@@ -81,13 +87,60 @@ public final class ModuleLoaderGameTests {
 	}
 
 	@GameTest
+	void failedSavesAreReportedAndCanBeTriedAgain(final GameTestHelper helper) throws IOException {
+		final ServerPlayer player = mockPlayer(helper);
+		final Path folder = dataFile("disabled-modules");
+		final Path moved = dataFile("disabled-modules-moved-by-test");
+		final Path blocker = folder.resolve("teleport").resolve("blocker");
+		final boolean folderExisted = Files.exists(folder);
+		if (folderExisted) {
+			Files.move(folder, moved);
+		}
+		try {
+			assertMessage(helper, player, "gpmodule enable teleport", "Module [teleport] already enabled.");
+
+			// a file in place of the folder, so that nothing can be created in it
+			Files.createFile(folder);
+			assertMessage(helper, player, "gpmodule disable teleport",
+					"Module [teleport] is disabled now, but will be enabled again after a restart, because the change could not be saved: ");
+			GameTestAssertions.assertFalse(helper, canExecute(player, "tplist"), "/tplist works while disabled");
+			Files.delete(folder);
+			assertMessage(helper, player, "gpmodule disable teleport",
+					"Module [teleport] was already disabled, and now stays disabled after a restart.");
+			GameTestAssertions.assertTrue(helper, savedAsDisabled().contains("teleport"), "not saved as disabled");
+			assertMessage(helper, player, "gpmodule disable teleport", "Module [teleport] not enabled.");
+
+			// a folder in place of the module's file, with something in it so that it can't be deleted
+			Files.delete(folder.resolve("teleport"));
+			Files.createDirectory(folder.resolve("teleport"));
+			Files.createFile(blocker);
+			assertMessage(helper, player, "gpmodule enable teleport",
+					"Module [teleport] is enabled now, but will be disabled again after a restart, because the change could not be saved: ");
+			GameTestAssertions.assertTrue(helper, canExecute(player, "tplist"), "/tplist is still disabled");
+			Files.delete(blocker);
+			assertMessage(helper, player, "gpmodule enable teleport",
+					"Module [teleport] was already enabled, and now stays enabled after a restart.");
+			GameTestAssertions.assertFalse(helper, savedAsDisabled().contains("teleport"), "still saved as disabled");
+		} finally {
+			Files.deleteIfExists(blocker);
+			Files.deleteIfExists(folder.resolve("teleport"));
+			Files.deleteIfExists(folder);
+			if (folderExisted) {
+				Files.move(moved, folder);
+			}
+			run(helper, player, "gpmodule enable teleport"); // only an error if it is already enabled
+		}
+		helper.succeed();
+	}
+
+	@GameTest
 	void modulesThatThrowAreCleanedUp(final GameTestHelper helper) throws IOException {
 		final ServerPlayer player = mockPlayer(helper);
 		final Path folder = Files.createTempDirectory("module-loader-test");
-		final Path file = folder.resolve("modules.dat");
+		final Path disabledFolder = folder.resolve("disabled-modules");
 		final ThrowingModule module = new ThrowingModule();
 		final ModuleManager manager = new ModuleManager(
-				Map.of("throwing", module), file, LogManager.getLogger("module-loader-test"));
+				Map.of("throwing", module), disabledFolder, LogManager.getLogger("module-loader-test"));
 		try {
 			module.throwOnEnable = true;
 			manager.enableAll();
@@ -103,7 +156,8 @@ public final class ModuleLoaderGameTests {
 			assertRegistered(helper, player, module, false, "after failing to stop");
 		} finally {
 			module.cleanUp();
-			Files.deleteIfExists(file);
+			Files.deleteIfExists(disabledFolder.resolve("throwing"));
+			Files.deleteIfExists(disabledFolder);
 			Files.delete(folder);
 		}
 		helper.succeed();
@@ -115,6 +169,32 @@ public final class ModuleLoaderGameTests {
 		run(helper, player, "tplist");
 		GameTestAssertions.assertValueEqual(helper, module.listeners.events, expected ? 1 : 0, "events received " + when);
 		GameTestAssertions.assertTrue(helper, module.areCommandsActive() == expected, "wrong command state " + when);
+	}
+
+	// Checks the start of the only chat message the command sends to the player
+	private static void assertMessage(final GameTestHelper helper, final ServerPlayer player,
+			final String command, final String expected) {
+		takeMessages(player);
+		run(helper, player, command);
+		final List<String> messages = takeMessages(player);
+		GameTestAssertions.assertTrue(helper, messages.size() == 1 && messages.getFirst().startsWith(expected),
+				"/" + command + ": expected \"" + expected + "\" but got " + messages);
+	}
+
+	// Returns the chat messages sent to the player since the last call
+	private static List<String> takeMessages(final ServerPlayer player) {
+		final Connection connection = ((ServerCommonPacketListenerImplAccessor_GameTest)
+				((net.minecraft.server.level.ServerPlayer) player).connection).gametest$connection();
+		connection.flushChannel();
+		final EmbeddedChannel channel = (EmbeddedChannel) ((ConnectionAccessor_GameTest) connection).gametest$channel();
+
+		final List<String> messages = new ArrayList<>();
+		for (Object packet = channel.readOutbound(); packet != null; packet = channel.readOutbound()) {
+			if (packet instanceof final ClientboundSystemChatPacket chat) {
+				messages.add(chat.content().getString());
+			}
+		}
+		return messages;
 	}
 
 	private static ServerPlayer mockPlayer(final GameTestHelper helper) {
@@ -153,7 +233,7 @@ public final class ModuleLoaderGameTests {
 	}
 
 	private static Set<String> savedAsDisabled() throws IOException {
-		return new ModuleSettings(dataFile("modules.dat")).readDisabled();
+		return new DisabledModules(dataFile("disabled-modules")).read();
 	}
 
 	private static HoconConfigurationLoader teleportFile() {

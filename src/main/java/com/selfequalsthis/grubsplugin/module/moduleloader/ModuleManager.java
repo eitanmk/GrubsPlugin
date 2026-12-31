@@ -7,7 +7,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
 
 import org.apache.logging.log4j.Logger;
 
@@ -26,17 +25,33 @@ final class ModuleManager {
 		FAILED
 	}
 
+	/**
+	 * What came of enabling or disabling a module. Both errors can be present, because the choice is
+	 * saved even if the module threw.
+	 *
+	 * @param alreadyDone whether the module was already enabled or disabled, so that only saving was tried
+	 * @param savedChange whether what is saved had to be changed, and was
+	 * @param moduleError what the module threw
+	 * @param saveError why the choice couldn't be saved, so it is lost at the next start
+	 */
+	record Result(boolean alreadyDone, boolean savedChange,
+			Optional<Throwable> moduleError, Optional<IOException> saveError) {
+	}
+
+	/** Changes what is saved, and returns whether that was necessary. */
+	@FunctionalInterface
+	private interface SaveAction {
+		boolean run(String name) throws IOException;
+	}
+
 	private final Map<String, AbstractGrubsModule> modules;
 	private final Map<String, State> states = new HashMap<>();
-	private final ModuleSettings settings;
+	private final DisabledModules disabledModules;
 	private final Logger logger;
 
-	// what the settings file should contain; can include names that don't match a module
-	private final Set<String> savedAsDisabled = new TreeSet<>();
-
-	ModuleManager(final Map<String, AbstractGrubsModule> modules, final Path settingsFile, final Logger logger) {
+	ModuleManager(final Map<String, AbstractGrubsModule> modules, final Path disabledModulesFolder, final Logger logger) {
 		this.modules = modules;
-		this.settings = new ModuleSettings(settingsFile);
+		this.disabledModules = new DisabledModules(disabledModulesFolder);
 		this.logger = logger;
 		for (final String name : modules.keySet()) {
 			this.states.put(name, State.DISABLED);
@@ -53,24 +68,24 @@ final class ModuleManager {
 
 	/** Enables every module that is not saved as disabled. */
 	void enableAll() {
-		this.savedAsDisabled.clear();
+		Set<String> disabled = Set.of();
 		try {
-			this.savedAsDisabled.addAll(this.settings.readDisabled());
+			disabled = this.disabledModules.read();
 		} catch (final IOException e) {
 			this.logger.error("Failed to read the disabled modules. Enabling all of them.", e);
 		}
 
-		if (!this.savedAsDisabled.isEmpty()) {
-			this.logger.info("Disabled modules: {}", String.join(", ", this.savedAsDisabled));
+		if (!disabled.isEmpty()) {
+			this.logger.info("Disabled modules: {}", String.join(", ", disabled));
 		}
-		for (final String name : this.savedAsDisabled) {
+		for (final String name : disabled) {
 			if (!this.modules.containsKey(name)) {
-				this.logger.warn("Unknown module [{}] is saved as disabled. Keeping it in the file.", name);
+				this.logger.warn("Unknown module [{}] is saved as disabled. Leaving its file alone.", name);
 			}
 		}
 
 		for (final String name : this.modules.keySet()) {
-			if (!this.savedAsDisabled.contains(name)) {
+			if (!disabled.contains(name)) {
 				this.start(name);
 			}
 		}
@@ -85,36 +100,37 @@ final class ModuleManager {
 		}
 	}
 
-	/**
-	 * Enables a module that is disabled or failed.
-	 *
-	 * @return what the module threw, if it failed
-	 */
-	Optional<Throwable> enable(final String name) {
-		final Optional<Throwable> failure = this.start(name);
-		if (this.savedAsDisabled.remove(name)) {
-			this.save();
-		}
-		return failure;
+	/** Enables a module, unless it already is, and makes sure that it isn't saved as disabled. */
+	Result enable(final String name) {
+		final boolean alreadyDone = this.states.get(name) == State.ENABLED;
+		final Optional<Throwable> moduleError = alreadyDone ? Optional.empty() : this.start(name);
+		return this.save(name, this.disabledModules::remove, alreadyDone, moduleError);
 	}
 
 	/**
-	 * Disables a module that is enabled or failed. The module is off afterwards, even if it threw.
-	 *
-	 * @return what the module threw, if anything
+	 * Disables a module, unless it already is, and makes sure that it is saved as disabled. The module
+	 * is off afterwards, even if it threw.
 	 */
-	Optional<Throwable> disable(final String name) {
-		Optional<Throwable> failure = Optional.empty();
-		if (this.states.get(name) == State.ENABLED) {
-			failure = this.stop(name);
+	Result disable(final String name) {
+		final State state = this.states.get(name);
+		Optional<Throwable> moduleError = Optional.empty();
+		if (state == State.ENABLED) {
+			moduleError = this.stop(name);
 		} else {
-			// it was already cleaned up when it failed
+			// a failed module was already cleaned up when it failed
 			this.states.put(name, State.DISABLED);
 		}
-		if (this.savedAsDisabled.add(name)) {
-			this.save();
+		return this.save(name, this.disabledModules::add, state == State.DISABLED, moduleError);
+	}
+
+	private Result save(final String name, final SaveAction action,
+			final boolean alreadyDone, final Optional<Throwable> moduleError) {
+		try {
+			return new Result(alreadyDone, action.run(name), moduleError, Optional.empty());
+		} catch (final IOException e) {
+			this.logger.error("Failed to save whether module [{}] is disabled.", name, e);
+			return new Result(alreadyDone, false, moduleError, Optional.of(e));
 		}
-		return failure;
 	}
 
 	private Optional<Throwable> start(final String name) {
@@ -145,15 +161,6 @@ final class ModuleManager {
 			return Optional.of(e);
 		} finally {
 			module.cleanUp();
-		}
-	}
-
-	private void save() {
-		this.logger.debug("Saving disabled modules: {}", this.savedAsDisabled);
-		try {
-			this.settings.writeDisabled(this.savedAsDisabled);
-		} catch (final IOException e) {
-			this.logger.error("Failed to save the disabled modules.", e);
 		}
 	}
 }

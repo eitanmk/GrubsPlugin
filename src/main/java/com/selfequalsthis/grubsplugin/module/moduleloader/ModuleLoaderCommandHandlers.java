@@ -2,7 +2,6 @@ package com.selfequalsthis.grubsplugin.module.moduleloader;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
@@ -65,6 +64,10 @@ public class ModuleLoaderCommandHandlers extends AbstractGrubsCommandHandlers {
 		return this.modules.names().stream().filter(name -> this.modules.state(name) != state).toList();
 	}
 
+	private static CommandResult error(final String message) {
+		return CommandResult.error(Component.text(message));
+	}
+
 	private static Component action(final String text, final NamedTextColor color, final String commandText) {
 		return Component.text(text, color).clickEvent(ClickEvent.runCommand(commandText));
 	}
@@ -111,20 +114,26 @@ public class ModuleLoaderCommandHandlers extends AbstractGrubsCommandHandlers {
 			final String moduleName = context.requireOne(enableModuleParam);
 
 			if (!modules.names().contains(moduleName)) {
-				return CommandResult.error(Component.text("Unknown module [" + moduleName + "]."));
+				return error("Unknown module [" + moduleName + "].");
 			}
 
-			if (modules.state(moduleName) == ModuleManager.State.ENABLED) {
-				return CommandResult.error(Component.text("Module [" + moduleName + "] already enabled."));
+			final ModuleManager.Result result = modules.enable(moduleName);
+			if (result.moduleError().isPresent()) {
+				return error("Module [" + moduleName + "] failed to start: " + result.moduleError().get()
+						+ result.saveError().map(e -> ". It also stays disabled after a restart, because "
+								+ "the change could not be saved: " + e).orElse(""));
+			}
+			if (result.saveError().isPresent()) {
+				return error("Module [" + moduleName + "] is enabled now, but will be disabled again after a restart, "
+						+ "because the change could not be saved: " + result.saveError().get());
+			}
+			if (result.alreadyDone() && !result.savedChange()) {
+				return error("Module [" + moduleName + "] already enabled.");
 			}
 
-			final Optional<Throwable> failure = modules.enable(moduleName);
-			if (failure.isPresent()) {
-				return CommandResult.error(Component.text(
-						"Module [" + moduleName + "] failed to start: " + failure.get()));
-			}
-
-			context.sendMessage(Component.text("Module [" + moduleName + "] enabled."));
+			context.sendMessage(Component.text(result.alreadyDone()
+					? "Module [" + moduleName + "] was already enabled, and now stays enabled after a restart."
+					: "Module [" + moduleName + "] enabled."));
 			return CommandResult.success();
 		}
 	}
@@ -136,20 +145,27 @@ public class ModuleLoaderCommandHandlers extends AbstractGrubsCommandHandlers {
 			final String moduleName = context.requireOne(disableModuleParam);
 
 			if (!modules.names().contains(moduleName)) {
-				return CommandResult.error(Component.text("Unknown module [" + moduleName + "]."));
+				return error("Unknown module [" + moduleName + "].");
 			}
 
-			if (modules.state(moduleName) == ModuleManager.State.DISABLED) {
-				return CommandResult.error(Component.text("Module [" + moduleName + "] not enabled."));
+			final ModuleManager.Result result = modules.disable(moduleName);
+			if (result.moduleError().isPresent()) {
+				return error("Module [" + moduleName + "] is disabled now, but had an error while stopping: "
+						+ result.moduleError().get()
+						+ result.saveError().map(e -> ". It will also be enabled again after a restart, because "
+								+ "the change could not be saved: " + e).orElse(""));
+			}
+			if (result.saveError().isPresent()) {
+				return error("Module [" + moduleName + "] is disabled now, but will be enabled again after a restart, "
+						+ "because the change could not be saved: " + result.saveError().get());
+			}
+			if (result.alreadyDone() && !result.savedChange()) {
+				return error("Module [" + moduleName + "] not enabled.");
 			}
 
-			final Optional<Throwable> failure = modules.disable(moduleName);
-			if (failure.isPresent()) {
-				return CommandResult.error(Component.text(
-						"Module [" + moduleName + "] is disabled now, but had an error while stopping: " + failure.get()));
-			}
-
-			context.sendMessage(Component.text("Module [" + moduleName + "] disabled."));
+			context.sendMessage(Component.text(result.alreadyDone()
+					? "Module [" + moduleName + "] was already disabled, and now stays disabled after a restart."
+					: "Module [" + moduleName + "] disabled."));
 			return CommandResult.success();
 		}
 	}

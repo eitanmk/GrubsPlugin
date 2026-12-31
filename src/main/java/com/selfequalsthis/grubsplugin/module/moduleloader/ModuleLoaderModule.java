@@ -32,7 +32,7 @@ public class ModuleLoaderModule extends AbstractGrubsModule {
 		this.allModules.put("teleport", new TeleportModule(plugin, game));
 
 		this.moduleManager = new ModuleManager(
-				this.allModules, plugin.getDataFolder().resolve("modules.dat"), this.logger);
+				this.allModules, plugin.getDataFolder().resolve("disabled-modules"), this.logger);
 		this.commandHandlers = new ModuleLoaderCommandHandlers(this, this.moduleManager);
 	}
 

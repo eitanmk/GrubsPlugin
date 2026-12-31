@@ -26,12 +26,10 @@ import com.selfequalsthis.grubsplugin.module.moduleloader.ModuleManager.State;
 
 class ModuleManagerTest {
 
-	private static final String MALFORMED = "disabled=\\uZZZZ";
-
 	@TempDir
 	Path folder;
 
-	private Path file;
+	private Path disabledFolder;
 	private final FakeModule first = new FakeModule();
 	private final FakeModule second = new FakeModule();
 	private final FakeModule third = new FakeModule();
@@ -39,12 +37,12 @@ class ModuleManagerTest {
 
 	@BeforeEach
 	void setUp() {
-		this.file = this.folder.resolve("modules.dat");
+		this.disabledFolder = this.folder.resolve("disabled-modules");
 		this.manager = this.newManager();
 	}
 
 	@Test
-	void enablesEverythingWithoutAFile() {
+	void enablesEverythingWithoutAFolder() {
 		this.manager.enableAll();
 		this.assertStates(State.ENABLED, State.ENABLED, State.ENABLED);
 	}
@@ -82,7 +80,7 @@ class ModuleManagerTest {
 	void failedModuleIsNeverDisabledItself() {
 		this.first.onEnable = new IllegalStateException("test");
 		this.manager.enableAll();
-		assertEquals(Optional.empty(), this.manager.disable("first"));
+		assertEquals(Optional.empty(), this.manager.disable("first").moduleError());
 		this.manager.disableAll();
 		assertEquals(0, this.first.disableCalls);
 	}
@@ -93,7 +91,7 @@ class ModuleManagerTest {
 		this.first.onEnable = new IllegalStateException("test");
 		this.manager.enableAll();
 
-		assertSame(this.first.onEnable, this.manager.enable("first").orElseThrow());
+		assertSame(this.first.onEnable, this.manager.enable("first").moduleError().orElseThrow());
 		assertEquals(State.FAILED, this.manager.state("first"));
 		assertEquals(Set.of(), this.saved());
 	}
@@ -104,7 +102,7 @@ class ModuleManagerTest {
 		this.manager.enableAll();
 
 		this.first.onEnable = null;
-		assertEquals(Optional.empty(), this.manager.enable("first"));
+		assertEquals(Optional.empty(), this.manager.enable("first").moduleError());
 		assertEquals(State.ENABLED, this.manager.state("first"));
 	}
 
@@ -123,7 +121,7 @@ class ModuleManagerTest {
 		this.manager.enableAll();
 		this.first.onDisable = new IllegalStateException("test");
 
-		assertSame(this.first.onDisable, this.manager.disable("first").orElseThrow());
+		assertSame(this.first.onDisable, this.manager.disable("first").moduleError().orElseThrow());
 		assertEquals(State.DISABLED, this.manager.state("first"));
 		assertEquals(Set.of("first"), this.saved());
 	}
@@ -137,7 +135,7 @@ class ModuleManagerTest {
 		for (final FakeModule module : List.of(this.first, this.second, this.third)) {
 			assertEquals(1, module.disableCalls);
 		}
-		assertFalse(Files.exists(this.file));
+		assertFalse(Files.exists(this.disabledFolder));
 	}
 
 	@Test
@@ -154,19 +152,10 @@ class ModuleManagerTest {
 	}
 
 	@Test
-	void unreadableFileEnablesEverythingAndIsOnlyOverwrittenByAChange() throws IOException {
-		Files.writeString(this.file, MALFORMED);
-		this.first.onEnable = new IllegalStateException("test");
+	void unreadableFolderEnablesEverything() throws IOException {
+		Files.createFile(this.disabledFolder); // a file, not a folder
 		this.manager.enableAll();
-		this.assertStates(State.FAILED, State.ENABLED, State.ENABLED);
-
-		this.manager.enable("first"); // trying again changes nothing in the file
-		this.manager.disableAll();
-		assertEquals(MALFORMED, Files.readString(this.file));
-
-		this.manager.enableAll();
-		this.manager.disable("second");
-		assertEquals(Set.of("second"), this.saved());
+		this.assertStates(State.ENABLED, State.ENABLED, State.ENABLED);
 	}
 
 	@Test
@@ -179,12 +168,65 @@ class ModuleManagerTest {
 	}
 
 	@Test
-	void failedSaveStillChangesTheModule() throws IOException {
+	void reportsWhatHadToBeDone() {
 		this.manager.enableAll();
-		Files.createDirectory(this.file); // can't be written to
-		this.manager.disable("first");
+		assertDone(this.manager.enable("first"), true, false);
+		assertDone(this.manager.disable("first"), false, true);
+		assertDone(this.manager.disable("first"), true, false);
+		assertDone(this.manager.enable("first"), false, true);
+		assertEquals(1, this.first.disableCalls);
+		assertEquals(2, this.first.enableCalls);
+	}
+
+	@Test
+	void disablingWorksWithoutSavingAndCanBeSavedLater() throws IOException {
+		this.manager.enableAll();
+		Files.createFile(this.disabledFolder); // so that no file can be created in it
+		assertTrue(this.manager.disable("first").saveError().isPresent());
 		assertEquals(State.DISABLED, this.manager.state("first"));
-		assertTrue(Files.isDirectory(this.file));
+		assertTrue(this.manager.disable("first").saveError().isPresent());
+
+		Files.delete(this.disabledFolder);
+		assertDone(this.manager.disable("first"), true, true);
+		assertEquals(Set.of("first"), this.saved());
+		assertEquals(1, this.first.disableCalls);
+	}
+
+	@Test
+	void enablingWorksWithoutSavingAndCanBeSavedLater() throws IOException {
+		final Path blocker = this.preventDeleting("first");
+		this.manager.enableAll();
+		this.assertStates(State.DISABLED, State.ENABLED, State.ENABLED);
+		assertTrue(this.manager.enable("first").saveError().isPresent());
+		assertEquals(State.ENABLED, this.manager.state("first"));
+		assertTrue(this.manager.enable("first").saveError().isPresent());
+
+		Files.delete(blocker);
+		assertDone(this.manager.enable("first"), true, true);
+		assertEquals(Set.of(), this.saved());
+		assertEquals(1, this.first.enableCalls);
+	}
+
+	@Test
+	void reportsBothErrorsWhenDisabling() throws IOException {
+		this.manager.enableAll();
+		Files.createFile(this.disabledFolder);
+		this.first.onDisable = new IllegalStateException("test");
+		final ModuleManager.Result result = this.manager.disable("first");
+		assertSame(this.first.onDisable, result.moduleError().orElseThrow());
+		assertTrue(result.saveError().isPresent());
+		assertEquals(State.DISABLED, this.manager.state("first"));
+	}
+
+	@Test
+	void reportsBothErrorsWhenEnabling() throws IOException {
+		this.preventDeleting("first");
+		this.manager.enableAll();
+		this.first.onEnable = new IllegalStateException("test");
+		final ModuleManager.Result result = this.manager.enable("first");
+		assertSame(this.first.onEnable, result.moduleError().orElseThrow());
+		assertTrue(result.saveError().isPresent());
+		assertEquals(State.FAILED, this.manager.state("first"));
 	}
 
 	@Test
@@ -200,7 +242,7 @@ class ModuleManagerTest {
 		assertEquals("", Files.readString(data));
 
 		Files.writeString(data, "version=1");
-		assertEquals(Optional.empty(), this.manager.enable("second"));
+		assertEquals(Optional.empty(), this.manager.enable("second").moduleError());
 		assertEquals(State.ENABLED, this.manager.state("second"));
 	}
 
@@ -209,7 +251,7 @@ class ModuleManagerTest {
 		modules.put("first", this.first);
 		modules.put("second", this.second);
 		modules.put("third", this.third);
-		return new ModuleManager(modules, this.file, LogManager.getLogger("test"));
+		return new ModuleManager(modules, this.disabledFolder,LogManager.getLogger("test"));
 	}
 
 	private void assertStates(final State... expected) {
@@ -218,11 +260,22 @@ class ModuleManagerTest {
 	}
 
 	private void save(final String... names) throws IOException {
-		new ModuleSettings(this.file).writeDisabled(List.of(names));
+		for (final String name : names) {
+			new DisabledModules(this.disabledFolder).add(name);
+		}
 	}
 
 	private Set<String> saved() throws IOException {
-		return new ModuleSettings(this.file).readDisabled();
+		return new DisabledModules(this.disabledFolder).read();
+	}
+
+	// A folder counts as disabled too, and can't be deleted while there is something in it. Returns that file.
+	private Path preventDeleting(final String name) throws IOException {
+		return Files.createFile(Files.createDirectories(this.disabledFolder.resolve(name)).resolve("blocker"));
+	}
+
+	private static void assertDone(final ModuleManager.Result result, final boolean alreadyDone, final boolean savedChange) {
+		assertEquals(new ModuleManager.Result(alreadyDone, savedChange, Optional.empty(), Optional.empty()), result);
 	}
 
 	private static final class FakeModule extends AbstractGrubsModule {
