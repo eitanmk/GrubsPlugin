@@ -33,6 +33,7 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testImplementation 'org.mockito:mockito-core:5.14.2'
     compileOnly project(':region-api')
+    testImplementation project(':region-api')
 
     devPlugins project(':region-api')
     devPlugins project(':GrubsRegions')
