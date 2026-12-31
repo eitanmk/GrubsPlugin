@@ -4,6 +4,7 @@ import org.spongepowered.plugin.metadata.model.PluginDependency
 plugins {
     id 'java-library'
     id 'org.spongepowered.gradle.plugin' version '2.5.1'
+    id 'org.spongepowered.gradle.vanilla' version '0.2.2' // Minecraft classes for the game tests
 }
 
 group = 'com.selfequalsthis'
@@ -45,6 +46,10 @@ sponge {
         name(PluginLoaders.JAVA_PLAIN)
         version('1.0')
     }
+    // tests in src/gametest, run inside a real server by the gametest task
+    gameTests {
+        libraries(configurations.devPlugins)
+    }
     plugin('grubsplugin') {
         displayName('GrubsPlugin')
         entrypoint('com.selfequalsthis.grubsplugin.GrubsPlugin') // match your actual main class
@@ -60,6 +65,18 @@ sponge {
         }
 
     }
+}
+
+minecraft {
+    version('1.21.10')
+}
+
+// VanillaGradle adds Minecraft to the plugin and the unit tests too. Only the game tests should see it.
+configurations {
+    [compileOnly, testImplementation, runtimeClasspath].each {
+        it.extendsFrom = it.extendsFrom.findAll { parent -> parent.name != 'minecraft' }
+    }
+    gametestCompileOnly.extendsFrom(minecraft)
 }
 
 tasks.named('runServer') {
