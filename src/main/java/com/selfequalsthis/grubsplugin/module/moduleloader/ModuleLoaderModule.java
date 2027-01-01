@@ -7,6 +7,7 @@ import com.selfequalsthis.grubsplugin.GrubsPlugin;
 import com.selfequalsthis.grubsplugin.module.AbstractGrubsModule;
 import com.selfequalsthis.grubsplugin.module.gameinfo.GameInfoModule;
 import com.selfequalsthis.grubsplugin.module.regionannouncer.RegionAnnouncerModule;
+import com.selfequalsthis.grubsplugin.module.spellbook.SpellBookModule;
 import com.selfequalsthis.grubsplugin.module.teleport.TeleportModule;
 import com.selfequalsthis.grubsplugin.module.wirelessredstone.WirelessRedstoneModule;
 import org.spongepowered.api.Game;
@@ -30,6 +31,7 @@ public class ModuleLoaderModule extends AbstractGrubsModule {
 		// all new modules need to be listed here
 		this.allModules.put("gameinfo", new GameInfoModule(plugin, game));
 		this.allModules.put("regionannouncer", new RegionAnnouncerModule(plugin, game));
+		this.allModules.put("spellbook", new SpellBookModule(plugin, game));
 		this.allModules.put("teleport", new TeleportModule(plugin, game));
 		this.allModules.put("wirelessredstone", new WirelessRedstoneModule(plugin, game));
 

@@ -86,6 +86,7 @@ tasks.named('runServer') {
 
 // signs left over from a failed run would change the blocks of other tests
 tasks.matching { it.name == 'gametest' }.configureEach {
+    maxHeapSize = '1g' // every mock player keeps its own command tree, which is too much for the default 512 MB
     doFirst {
         delete layout.buildDirectory.file('gametest-run/config/grubsplugin/wireless-redstone.conf')
     }
