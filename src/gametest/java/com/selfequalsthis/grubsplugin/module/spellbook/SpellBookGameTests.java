@@ -7,13 +7,16 @@ import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
+import net.minecraft.network.HashedStack;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundShowDialogPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.dialog.MultiActionDialog;
@@ -22,6 +25,8 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -134,6 +139,56 @@ public final class SpellBookGameTests {
 				packet instanceof final ClientboundSystemChatPacket chat
 						&& chat.content().getString().contains("recharging")), "no message about the cooldown");
 		helper.succeed();
+	}
+
+	@GameTest
+	void chestCastsSpell(final GameTestHelper helper) {
+		final net.minecraft.server.level.ServerPlayer player = newPlayer(helper);
+		run(helper, player, "spellchest 54");
+		assertChestOpened(helper, player, 54);
+		click(player, 1, ClickType.PICKUP);
+		click(player, 2, ClickType.PICKUP); // a second click before the menu closes doesn't count
+		helper.runAfterDelay(2, () -> {
+			GameTestAssertions.assertTrue(helper, player.hasEffect(MobEffects.SPEED), "no speed effect");
+			GameTestAssertions.assertFalse(helper, player.hasEffect(MobEffects.JUMP_BOOST), "the second click also cast a spell");
+			GameTestAssertions.assertTrue(helper, player.containerMenu == player.inventoryMenu, "the chest is still open");
+			GameTestAssertions.assertTrue(helper, player.getInventory().isEmpty(), "the player got an item from the menu");
+			helper.succeed();
+		});
+	}
+
+	@GameTest
+	void chestKeepsItemsApart(final GameTestHelper helper) {
+		for (final ClickType type : List.of(ClickType.QUICK_MOVE, ClickType.SWAP, ClickType.THROW, ClickType.PICKUP)) {
+			final net.minecraft.server.level.ServerPlayer player = newPlayer(helper);
+			player.getInventory().setItem(0, new ItemStack(Items.DIRT));
+			run(helper, player, "spellchest");
+			assertChestOpened(helper, player, 3);
+			final AbstractContainerMenu chest = player.containerMenu;
+			click(player, 27 + 27, type); // the dirt, in the first hotbar slot
+			click(player, 0, type);
+			GameTestAssertions.assertTrue(helper, chest.getSlot(0).getItem().is(Items.FIREWORK_ROCKET), type + " changed the menu");
+			GameTestAssertions.assertTrue(helper, chest.getCarried().isEmpty(), type + " picked up " + chest.getCarried());
+			GameTestAssertions.assertTrue(helper, chest.getSlot(3).getItem().isEmpty(), type + " put an item into the menu");
+			GameTestAssertions.assertTrue(helper, player.getInventory().getItem(0).is(Items.DIRT), type + " moved the player's item");
+			GameTestAssertions.assertValueEqual(helper, 1, player.getInventory().countItem(Items.DIRT), "dirt after " + type);
+			GameTestAssertions.assertValueEqual(helper, 0, player.getInventory().countItem(Items.FIREWORK_ROCKET), "rockets after " + type);
+		}
+		helper.succeed();
+	}
+
+	private static void assertChestOpened(final GameTestHelper helper, final net.minecraft.server.level.ServerPlayer player, final int icons) {
+		GameTestAssertions.assertFalse(helper, player.containerMenu == player.inventoryMenu, "no chest opened");
+		final long shown = player.containerMenu.slots.stream().filter(slot -> slot.container != player.getInventory())
+				.filter(net.minecraft.world.inventory.Slot::hasItem).count();
+		GameTestAssertions.assertValueEqual(helper, (long) icons, shown, "icons in the chest");
+	}
+
+	// As sent by a client
+	private static void click(final net.minecraft.server.level.ServerPlayer player, final int slot, final ClickType type) {
+		final AbstractContainerMenu menu = player.containerMenu;
+		player.connection.handleContainerClick(new ServerboundContainerClickPacket(menu.containerId, menu.getStateId(),
+				(short) slot, (byte) 0, type, new Int2ObjectOpenHashMap<>(), HashedStack.EMPTY));
 	}
 
 	private static void assertMenuOpened(final GameTestHelper helper, final net.minecraft.server.level.ServerPlayer player) {

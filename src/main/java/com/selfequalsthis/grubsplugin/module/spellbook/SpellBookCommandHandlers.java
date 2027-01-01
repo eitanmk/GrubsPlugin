@@ -11,12 +11,14 @@ import org.spongepowered.api.command.parameter.Parameter;
 import org.spongepowered.api.entity.living.player.server.ServerPlayer;
 
 import com.selfequalsthis.grubsplugin.command.AbstractGrubsCommandHandlers;
+import com.selfequalsthis.grubsplugin.util.ChestMenu;
 import com.selfequalsthis.grubsplugin.util.PlayerResolver;
 
 public class SpellBookCommandHandlers extends AbstractGrubsCommandHandlers {
 
 	private final SpellBookModule module;
 	private final Parameter.Value<String> spellParam;
+	private final Parameter.Value<Integer> sizeParam;
 
 	SpellBookCommandHandlers(final SpellBookModule module) {
 		super(module);
@@ -29,6 +31,11 @@ public class SpellBookCommandHandlers extends AbstractGrubsCommandHandlers {
 						Arrays.stream(Spell.values()).map(Spell::commandName).toList(), currentInput))
 				.build();
 
+		this.sizeParam = Parameter.rangedInteger(1, ChestMenu.MAX_BUTTONS)
+				.key("icons")
+				.optional()
+				.build();
+
 		this.addCommand("spellbook", Command.builder()
 				.shortDescription(Component.text("Get a spell book. Use it to open the spell menu."))
 				.executor(this::giveBook));
@@ -36,6 +43,11 @@ public class SpellBookCommandHandlers extends AbstractGrubsCommandHandlers {
 		this.addCommand("spells", Command.builder()
 				.shortDescription(Component.text("Open the spell menu."))
 				.executor(this::openMenu));
+
+		this.addCommand("spellchest", Command.builder()
+				.shortDescription(Component.text("Try the spell menu as a chest, with samples up to the given number of icons."))
+				.addParameter(this.sizeParam)
+				.executor(this::openChest));
 
 		this.addCommand("cast", Command.builder()
 				.shortDescription(Component.text("Cast a spell."))
@@ -57,13 +69,18 @@ public class SpellBookCommandHandlers extends AbstractGrubsCommandHandlers {
 		return CommandResult.success();
 	}
 
+	private CommandResult openChest(final CommandContext context) throws CommandException {
+		this.module.openChest(requirePlayer(context), context.one(this.sizeParam).orElse(0));
+		return CommandResult.success();
+	}
+
 	private CommandResult cast(final CommandContext context) throws CommandException {
 		final ServerPlayer player = requirePlayer(context);
 		final String name = context.requireOne(this.spellParam);
 		final Spell spell = Spell.byCommandName(name).orElseThrow(() ->
 				new CommandException(Component.text("Unknown spell [" + name + "].")));
 		if (!this.module.cast(player, spell)) {
-			return CommandResult.error(Component.text("Your magic is recharging. Try again in a moment."));
+			return CommandResult.error(Component.text(SpellBookModule.RECHARGING));
 		}
 		return CommandResult.success();
 	}

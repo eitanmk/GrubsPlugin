@@ -18,15 +18,17 @@ import org.spongepowered.api.entity.EntityTypes;
 import org.spongepowered.api.entity.living.player.server.ServerPlayer;
 import org.spongepowered.api.item.FireworkEffect;
 import org.spongepowered.api.item.FireworkShapes;
+import org.spongepowered.api.item.ItemType;
+import org.spongepowered.api.item.ItemTypes;
 import org.spongepowered.api.util.Color;
 import org.spongepowered.api.util.Ticks;
 
 /** The spells. Their lowercase names are what /cast takes. */
 enum Spell {
 
-	FIREWORKS("Fireworks", Spell::launchFirework),
-	SPEED("Super speed", player -> addEffect(player, PotionEffectTypes.SPEED, 3, 10)),
-	JUMP("High jump", player -> {
+	FIREWORKS("Fireworks", ItemTypes.FIREWORK_ROCKET, Spell::launchFirework),
+	SPEED("Super speed", ItemTypes.SUGAR, player -> addEffect(player, PotionEffectTypes.SPEED, 3, 10)),
+	JUMP("High jump", ItemTypes.FEATHER, player -> {
 		addEffect(player, PotionEffectTypes.JUMP_BOOST, 4, 10);
 		// lasts longer, so that the last jump ends softly too
 		addEffect(player, PotionEffectTypes.SLOW_FALLING, 0, 20);
@@ -39,15 +41,21 @@ enum Spell {
 			Color.RED, Color.YELLOW, Color.LIME, Color.CYAN, Color.BLUE, Color.MAGENTA);
 
 	private final String label;
+	private final Supplier<ItemType> icon;
 	private final Consumer<ServerPlayer> effect;
 
-	Spell(final String label, final Consumer<ServerPlayer> effect) {
+	Spell(final String label, final Supplier<ItemType> icon, final Consumer<ServerPlayer> effect) {
 		this.label = label;
+		this.icon = icon;
 		this.effect = effect;
 	}
 
 	String label() {
 		return this.label;
+	}
+
+	Supplier<ItemType> icon() {
+		return this.icon;
 	}
 
 	String commandName() {
