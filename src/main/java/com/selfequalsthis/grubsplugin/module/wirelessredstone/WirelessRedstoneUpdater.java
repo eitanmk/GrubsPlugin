@@ -15,6 +15,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.apache.logging.log4j.Logger;
 import org.spongepowered.api.block.BlockState;
+import org.spongepowered.api.entity.Item;
 import org.spongepowered.api.registry.RegistryTypes;
 import org.spongepowered.api.scheduler.ScheduledTask;
 import org.spongepowered.api.scheduler.Task;
@@ -52,6 +53,8 @@ final class WirelessRedstoneUpdater {
 
 	// signs to register at the next check, with the player who edited them
 	private final Map<WirelessSign.Location, Optional<UUID>> editedSigns = new LinkedHashMap<>();
+	// receivers that dropped their torch, to check in the next tick
+	private final Set<WirelessSign.Location> brokenTorches = new HashSet<>();
 	private final Map<ChannelKey, ChannelState> lastStates = new HashMap<>();
 	// whether each sign was a torch when it was last seen, to log what happened to it; has no entry until then
 	private final Map<WirelessSign.Location, Boolean> lastSeenAsTorch = new HashMap<>();
@@ -66,6 +69,7 @@ final class WirelessRedstoneUpdater {
 
 	void start(final PluginContainer plugin) {
 		this.editedSigns.clear();
+		this.brokenTorches.clear();
 		this.lastStates.clear();
 		this.lastSeenAsTorch.clear();
 		this.failing.clear();
@@ -89,6 +93,27 @@ final class WirelessRedstoneUpdater {
 		this.editedSigns.put(location, Optional.ofNullable(playerId));
 	}
 
+	/** Turns the item into a blank sign if it is the torch of a receiver that was just broken. */
+	void itemSpawned(final Item item) {
+		if (!WirelessBlocks.isTorchItem(item)) {
+			return;
+		}
+		// blocks drop their items inside the space they were in
+		final WirelessSign.Location location = WirelessBlocks.position(item.serverLocation());
+		final Optional<WirelessSign> sign = this.network().sign(location);
+		if (sign.isEmpty() || !sign.get().role().isReceiver() || Boolean.FALSE.equals(this.lastSeenAsTorch.get(location))) {
+			return;
+		}
+		this.attempt("change the item dropped by", location, () -> {
+			final BlockState block = this.module.savedSigns().block(sign.get()).state();
+			// otherwise it was thrown there, or dropped by something else
+			if (!WirelessBlocks.isTorchOf(item.serverLocation().block(), block)) {
+				WirelessBlocks.turnIntoBlankSign(item, block);
+				this.brokenTorches.add(location); // so that another torch there doesn't become a sign too
+			}
+		});
+	}
+
 	void tick() {
 		this.registerEditedSigns();
 
@@ -101,6 +126,11 @@ final class WirelessRedstoneUpdater {
 		}
 
 		this.updateChangedChannels();
+
+		for (final WirelessSign.Location location : List.copyOf(this.brokenTorches)) {
+			this.attempt("check", location, () -> this.check(location));
+		}
+		this.brokenTorches.clear();
 
 		for (final WirelessSign.Location location : this.network().signsToCheck(this.tick)) {
 			this.attempt("check", location, () -> this.check(location));
@@ -249,10 +279,10 @@ final class WirelessRedstoneUpdater {
 			final Optional<WirelessSign> sign = this.refresh(registered.get(), block);
 			if (sign.isPresent() && sign.get().role().isReceiver()
 					&& this.network().expectedBlock(sign.get()) == ReceiverBlock.TORCH) {
+				this.lastSeenAsTorch.put(location, true); // first, in case the torch falls off at once
 				if (!WirelessBlocks.showTorch(block)) {
 					throw new IOException("The sign could not be replaced with a torch");
 				}
-				this.lastSeenAsTorch.put(location, true);
 			}
 		} else if (registered.get().role().isReceiver() && this.isTorchOf(block.block(), registered.get())) {
 			this.lastSeenAsTorch.put(location, true);

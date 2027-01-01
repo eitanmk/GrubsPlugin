@@ -17,6 +17,10 @@ import org.spongepowered.api.data.persistence.DataContainer;
 import org.spongepowered.api.data.persistence.DataFormats;
 import org.spongepowered.api.data.persistence.DataQuery;
 import org.spongepowered.api.data.persistence.InvalidDataException;
+import org.spongepowered.api.entity.Item;
+import org.spongepowered.api.item.ItemTypes;
+import org.spongepowered.api.item.inventory.ItemStack;
+import org.spongepowered.api.item.inventory.ItemStackSnapshot;
 import org.spongepowered.api.state.EnumStateProperties;
 import org.spongepowered.api.state.StateProperty;
 import org.spongepowered.api.tag.BlockTypeTags;
@@ -169,6 +173,18 @@ final class WirelessBlocks {
 			return BlockTypes.REDSTONE_TORCH.get().defaultState();
 		}
 		throw new IllegalArgumentException("Not a sign: " + sign.asString());
+	}
+
+	static boolean isTorchItem(final Item item) {
+		return item.item().get().type().equals(ItemTypes.REDSTONE_TORCH.get());
+	}
+
+	/** Turns a dropped item into blank signs of the same wood. */
+	static void turnIntoBlankSign(final Item item, final BlockState sign) {
+		final ItemStackSnapshot blank = ItemStack.of(sign.type().item().orElseThrow(), item.item().get().quantity()).asImmutable();
+		if (!item.offer(Keys.ITEM_STACK_SNAPSHOT, blank).isSuccessful()) {
+			throw new IllegalStateException("The dropped item could not be changed");
+		}
 	}
 
 	/** Puts a sign back at its location, whatever block is there now. */

@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
@@ -17,7 +18,12 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.ServerboundSignUpdatePacket;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
@@ -43,8 +49,8 @@ import org.spongepowered.plugin.PluginContainer;
 
 import com.selfequalsthis.grubsplugin.GrubsPlugin;
 
-// All but the last test use a module and file of their own, run its checks themselves and finish within one
-// tick, so they don't affect each other. The last one uses the real module.
+// All but the last test use a module and file of their own, so they don't affect each other. Most run its checks
+// themselves and finish within one tick. The last one uses the real module.
 @GameTestGroup("wireless_redstone")
 public final class WirelessRedstoneGameTests {
 
@@ -55,6 +61,12 @@ public final class WirelessRedstoneGameTests {
 	private static final BlockPos RECEIVER_2 = new BlockPos(5, 1, 5);
 
 	private static final int FAR_AWAY = 1_000_000;
+
+	// Sponge fires the events for dropped items after the test's code for that tick has run
+	private static final int EVENT_DELAY = 3;
+
+	// For tests with dropped items. The default structure is a single block, so others would be too close.
+	private static final String EMPTY_AREA = "grubsplugin:empty_8x8x8";
 
 	@GameTest
 	void editedSignIsRegisteredAndSaved(final GameTestHelper helper) throws IOException {
@@ -431,6 +443,128 @@ public final class WirelessRedstoneGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(structure = EMPTY_AREA, maxTicks = 100)
+	void receiverBrokenByPlayerDropsBlankSign(final GameTestHelper helper) throws IOException {
+		assertBreakingDropsSign(helper, Blocks.OAK_SIGN.defaultBlockState(), "1 minecraft:oak_sign", module ->
+				breakAsPlayer(helper, module.player, RECEIVER));
+	}
+
+	@GameTest(structure = EMPTY_AREA, maxTicks = 100)
+	void wallReceiverDropsSignOfItsWood(final GameTestHelper helper) throws IOException {
+		helper.setBlock(RECEIVER.south(), Blocks.STONE);
+		assertBreakingDropsSign(helper, Blocks.CHERRY_WALL_SIGN.defaultBlockState(), "1 minecraft:cherry_sign", module ->
+				breakAsPlayer(helper, module.player, RECEIVER));
+	}
+
+	@GameTest(structure = EMPTY_AREA, maxTicks = 100)
+	void receiverWithoutSupportDropsBlankSign(final GameTestHelper helper) throws IOException {
+		assertBreakingDropsSign(helper, Blocks.OAK_SIGN.defaultBlockState(), "1 minecraft:oak_sign", module ->
+				breakAsPlayer(helper, module.player, RECEIVER.below()));
+	}
+
+	@GameTest(structure = EMPTY_AREA, maxTicks = 100)
+	void explodedReceiverDropsBlankSign(final GameTestHelper helper) throws IOException {
+		// too small to reach anything but the torch and the obsidian
+		assertBreakingDropsSign(helper, Blocks.OAK_SIGN.defaultBlockState(), "1 minecraft:oak_sign", module -> {
+			helper.setBlock(RECEIVER.below(), Blocks.OBSIDIAN);
+			final BlockPos position = helper.absolutePos(RECEIVER);
+			// TNT always drops the blocks it breaks
+			helper.getLevel().explode(null, position.getX() + 0.5, position.getY() + 0.5, position.getZ() + 0.5,
+					0.5F, Level.ExplosionInteraction.TNT);
+		});
+	}
+
+	// Water and pistons take a few ticks
+	@GameTest(structure = EMPTY_AREA, maxTicks = 100)
+	void receiverWashedAwayDropsBlankSign(final GameTestHelper helper) throws IOException {
+		assertBreaksLater(helper, () -> {
+			// so that it only reaches the receiver
+			for (final Direction direction : Direction.Plane.HORIZONTAL) {
+				helper.setBlock(RECEIVER.relative(direction), Blocks.STONE);
+				helper.setBlock(RECEIVER.above().relative(direction), Blocks.STONE);
+			}
+			helper.setBlock(RECEIVER.above(), Blocks.WATER);
+		});
+	}
+
+	@GameTest(structure = EMPTY_AREA, maxTicks = 100)
+	void receiverHitByPistonDropsBlankSign(final GameTestHelper helper) throws IOException {
+		assertBreaksLater(helper, () -> {
+			helper.setBlock(RECEIVER.east(), Blocks.PISTON.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.WEST));
+			helper.setBlock(RECEIVER.east(2), Blocks.REDSTONE_BLOCK);
+		});
+	}
+
+	@GameTest(structure = EMPTY_AREA, maxTicks = 100)
+	void otherTorchItemsAreLeftAlone(final GameTestHelper helper) throws IOException {
+		final TestModule module = new TestModule(helper);
+		module.torchReceiver();
+		spawnTorchItem(helper, RECEIVER);
+		helper.startSequence()
+				.thenExecuteAfter(EVENT_DELAY, module.step(() -> {
+					assertDropped(helper, "1 minecraft:redstone_torch", "torch thrown at a receiver");
+					assertRegistered(helper, module, RECEIVER, true);
+
+					// not a receiver
+					helper.setBlock(RECEIVER_2.below(), Blocks.STONE);
+					helper.setBlock(RECEIVER_2, Blocks.REDSTONE_TORCH);
+					breakAsPlayer(helper, module.player, RECEIVER_2);
+				}))
+				.thenExecuteAfter(EVENT_DELAY, module.step(() -> {
+					assertDropped(helper, "1 minecraft:redstone_torch", "ordinary torch");
+					power(helper, TRANSMITTER, false);
+				}))
+				.thenExecuteAfter(EVENT_DELAY, module.step(() -> {
+					GameTestAssertions.assertFalse(helper, isTorch(helper, RECEIVER), "the receiver is still a torch");
+					breakAsPlayer(helper, module.player, RECEIVER);
+				}))
+				.thenExecuteAfter(EVENT_DELAY, module.step(() -> {
+					assertDropped(helper, "1 minecraft:oak_sign", "receiver that was a sign");
+					module.close();
+				}))
+				.thenSucceed();
+	}
+
+	private static void assertBreakingDropsSign(final GameTestHelper helper, final BlockState sign, final String expected,
+			final Consumer<TestModule> breakIt) throws IOException {
+		final TestModule module = new TestModule(helper);
+		helper.setBlock(RECEIVER.below(), Blocks.STONE);
+		helper.setBlock(RECEIVER, sign);
+		module.torchReceiver();
+		helper.startSequence()
+				.thenExecuteAfter(EVENT_DELAY, module.step(() -> breakIt.accept(module)))
+				.thenExecuteAfter(EVENT_DELAY, module.step(() -> {
+					GameTestAssertions.assertFalse(helper, isTorch(helper, RECEIVER), "the torch is still there");
+					assertDropped(helper, expected, "broken receiver");
+					assertRegistered(helper, module, RECEIVER, false);
+					GameTestAssertions.assertTrue(helper, module.savedEntry(RECEIVER).virtual(), "still in the file");
+
+					// a new torch in the same place has nothing to do with it
+					helper.setBlock(RECEIVER.below(), Blocks.STONE);
+					helper.setBlock(RECEIVER, Blocks.REDSTONE_TORCH);
+					breakAsPlayer(helper, module.player, RECEIVER);
+				}))
+				.thenExecuteAfter(EVENT_DELAY, module.step(() -> {
+					assertDropped(helper, "1 minecraft:redstone_torch", "new torch");
+					module.close();
+				}))
+				.thenSucceed();
+	}
+
+	private static void assertBreaksLater(final GameTestHelper helper, final Runnable breakIt) throws IOException {
+		final TestModule module = new TestModule(helper);
+		module.torchReceiver();
+		helper.startSequence()
+				.thenExecuteAfter(EVENT_DELAY, module.step(breakIt::run))
+				.thenExecuteAfter(30, module.step(() -> {
+					GameTestAssertions.assertFalse(helper, isTorch(helper, RECEIVER), "the torch is still there");
+					assertDropped(helper, "1 minecraft:oak_sign", "broken receiver");
+					assertRegistered(helper, module, RECEIVER, false);
+					module.close();
+				}))
+				.thenSucceed();
+	}
+
 	@GameTest(maxTicks = 200)
 	void realModuleFollowsRealEdits(final GameTestHelper helper) {
 		final ServerPlayer player = mockPlayer(helper);
@@ -476,6 +610,11 @@ public final class WirelessRedstoneGameTests {
 	}
 
 	// A module with its own file, which is deleted at the end
+	@FunctionalInterface
+	private interface Step {
+		void run() throws IOException;
+	}
+
 	private static final class TestModule implements AutoCloseable {
 
 		private final GameTestHelper helper;
@@ -546,6 +685,27 @@ public final class WirelessRedstoneGameTests {
 			return sign;
 		}
 
+		// A step of a test that takes several ticks. Closes the module if the step fails.
+		private Runnable step(final Step step) {
+			return () -> {
+				boolean passed = false;
+				try {
+					step.run();
+					passed = true;
+				} catch (final IOException e) {
+					throw new IllegalStateException(e);
+				} finally {
+					if (!passed) {
+						try {
+							this.close();
+						} catch (final IOException e) {
+							this.module.getLogger().error("Failed to clean up after a test", e);
+						}
+					}
+				}
+			};
+		}
+
 		private HoconConfigurationLoader loader() {
 			return HoconConfigurationLoader.builder().path(this.file).build();
 		}
@@ -613,8 +773,37 @@ public final class WirelessRedstoneGameTests {
 		helper.setBlock(transmitter.relative(Direction.UP), powered ? Blocks.REDSTONE_BLOCK : Blocks.AIR);
 	}
 
+	private static void breakAsPlayer(final GameTestHelper helper, final ServerPlayer player, final BlockPos position) {
+		final net.minecraft.server.level.ServerPlayer vanillaPlayer = (net.minecraft.server.level.ServerPlayer) player;
+		vanillaPlayer.setGameMode(GameType.SURVIVAL); // nothing drops in creative mode
+		GameTestAssertions.assertTrue(helper, vanillaPlayer.gameMode.destroyBlock(helper.absolutePos(position)), "the player couldn't break the block");
+	}
+
+	private static void spawnTorchItem(final GameTestHelper helper, final BlockPos position) {
+		final BlockPos absolute = helper.absolutePos(position);
+		helper.getLevel().addFreshEntity(new ItemEntity(helper.getLevel(), absolute.getX() + 0.5, absolute.getY() + 0.5,
+				absolute.getZ() + 0.5, new ItemStack(Items.REDSTONE_TORCH)));
+	}
+
+	private static void assertDropped(final GameTestHelper helper, final String expected, final String from) {
+		GameTestAssertions.assertValueEqual(helper, List.of(expected), takeItems(helper), "items dropped by " + from);
+	}
+
+	// Removes the signs and torches lying around in this test's area, and returns them as "1 minecraft:oak_sign"
+	private static List<String> takeItems(final GameTestHelper helper) {
+		final List<String> items = new ArrayList<>();
+		for (final ItemEntity item : helper.getLevel().getEntitiesOfClass(ItemEntity.class, helper.getBounds())) {
+			final String name = item.getItem().toString();
+			if (name.endsWith("sign") || name.endsWith("torch")) {
+				items.add(name);
+			}
+			item.discard();
+		}
+		return items;
+	}
+
 	private static boolean isTorch(final GameTestHelper helper, final BlockPos position) {
-		return helper.getBlockState(position).is(Blocks.REDSTONE_TORCH);
+		return helper.getBlockState(position).is(Blocks.REDSTONE_TORCH) || helper.getBlockState(position).is(Blocks.REDSTONE_WALL_TORCH);
 	}
 
 	private static void assertTorches(final GameTestHelper helper, final boolean first, final boolean second, final String when) {
