@@ -93,6 +93,11 @@ final class WirelessRedstoneUpdater {
 		this.editedSigns.put(location, Optional.ofNullable(playerId));
 	}
 
+	/** Whether a receiver was a torch when it was last seen. Empty if it hasn't been seen since the module started. */
+	Optional<Boolean> lastSeenAsTorch(final WirelessSign.Location location) {
+		return Optional.ofNullable(this.lastSeenAsTorch.get(location));
+	}
+
 	/** Turns the item into a blank sign if it is the torch of a receiver that was just broken. */
 	void itemSpawned(final Item item) {
 		if (!WirelessBlocks.isTorchItem(item)) {

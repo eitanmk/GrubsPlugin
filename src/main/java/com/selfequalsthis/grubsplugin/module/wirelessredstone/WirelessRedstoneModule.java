@@ -38,6 +38,7 @@ public class WirelessRedstoneModule extends AbstractGrubsModule {
 
 		this.updater = new WirelessRedstoneUpdater(this);
 		this.eventListeners = new WirelessRedstoneEventListeners(this.updater);
+		this.commandHandlers = new WirelessRedstoneCommandHandlers(this);
 	}
 
 	ChannelNetwork network() {
@@ -54,6 +55,7 @@ public class WirelessRedstoneModule extends AbstractGrubsModule {
 
 	@Override
 	public void enable() {
+		this.registerCommands(this.commandHandlers);
 		this.registerEventHandlers(this.eventListeners);
 		// last, because nothing would stop the updater if something after it failed
 		this.updater.start(this.container);
@@ -63,6 +65,7 @@ public class WirelessRedstoneModule extends AbstractGrubsModule {
 	public void disable() {
 		this.updater.stop();
 		this.unregisterEventHandlers(this.eventListeners);
+		this.unregisterCommands(this.commandHandlers);
 	}
 
 	// Not when the server stops, or every restart would switch redstone off and on again

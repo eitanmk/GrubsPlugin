@@ -177,6 +177,16 @@ class ChannelNetworkTest {
 	}
 
 	@Test
+	void powerIsKnownOnceItWasRead() {
+		this.put(this.first);
+		assertEquals(Optional.empty(), this.network.power(this.first.location()));
+		this.power(this.first, false);
+		assertEquals(Optional.of(false), this.network.power(this.first.location()));
+		this.power(this.first, true);
+		assertEquals(Optional.of(true), this.network.power(this.first.location()));
+	}
+
+	@Test
 	void rejectsPowerForReceiversAndBlocksForTransmitters() {
 		this.put(this.receiver, this.first);
 		assertThrows(IllegalArgumentException.class, () -> this.power(this.receiver, true));

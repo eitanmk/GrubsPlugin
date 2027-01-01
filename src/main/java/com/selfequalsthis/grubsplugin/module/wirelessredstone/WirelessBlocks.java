@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -18,12 +19,14 @@ import org.spongepowered.api.data.persistence.DataFormats;
 import org.spongepowered.api.data.persistence.DataQuery;
 import org.spongepowered.api.data.persistence.InvalidDataException;
 import org.spongepowered.api.entity.Item;
+import org.spongepowered.api.entity.living.player.server.ServerPlayer;
 import org.spongepowered.api.item.ItemTypes;
 import org.spongepowered.api.item.inventory.ItemStack;
 import org.spongepowered.api.item.inventory.ItemStackSnapshot;
 import org.spongepowered.api.state.EnumStateProperties;
 import org.spongepowered.api.state.StateProperty;
 import org.spongepowered.api.tag.BlockTypeTags;
+import org.spongepowered.api.util.blockray.RayTrace;
 import org.spongepowered.api.world.BlockChangeFlags;
 import org.spongepowered.api.world.server.ServerLocation;
 import org.spongepowered.api.world.server.ServerWorld;
@@ -33,6 +36,8 @@ final class WirelessBlocks {
 
 	// How far away reading the power of a block looks at others. Reading one in an unloaded chunk would load it.
 	private static final int POWER_DISTANCE = 2;
+
+	private static final int LOOK_DISTANCE = 10;
 
 	private static final DataQuery SPONGE_DATA = DataQuery.of("UnsafeData", "sponge-data");
 
@@ -60,6 +65,22 @@ final class WirelessBlocks {
 			}
 		}
 		return Optional.of(ServerLocation.of(world, location.x(), location.y(), location.z()));
+	}
+
+	/**
+	 * Finds the sign or the registered block a player is looking at. The line of sight passes through other
+	 * blocks that don't block movement, such as water and redstone. Sponge treats every block as a full cube here,
+	 * and counts pressure plates as blocking movement.
+	 */
+	static Optional<WirelessSign.Location> lookedAt(final ServerPlayer player, final Predicate<WirelessSign.Location> registered) {
+		return RayTrace.block()
+				.sourceEyePosition(player)
+				.direction(player)
+				.limit(LOOK_DISTANCE)
+				.select(block -> isSign(block.blockState()) || registered.test(position(block.serverLocation())))
+				.continueWhileBlock(block -> block.blockState().get(Keys.IS_PASSABLE).orElse(false))
+				.execute()
+				.map(hit -> position(hit.selectedObject().serverLocation()));
 	}
 
 	/** Whether the block or one of its neighbors is powered, as for a lamp. */

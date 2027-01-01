@@ -107,6 +107,11 @@ final class ChannelNetwork {
 		this.power.put(transmitter, powered);
 	}
 
+	/** The last known power of a transmitter. Empty if it hasn't been read yet. */
+	Optional<Boolean> power(final WirelessSign.Location transmitter) {
+		return Optional.ofNullable(this.power.get(transmitter));
+	}
+
 	/** AUTO if the channel doesn't exist. */
 	ChannelMode mode(final ChannelKey key) {
 		final Channel channel = this.channels.get(key);

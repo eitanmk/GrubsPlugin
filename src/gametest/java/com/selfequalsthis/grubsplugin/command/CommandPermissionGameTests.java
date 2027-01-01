@@ -20,7 +20,8 @@ import org.spongepowered.common.test.gametest.GameTestGroup;
 @GameTestGroup("command_permission")
 public final class CommandPermissionGameTests {
 
-	private static final List<String> RESTRICTED = List.of("gpmodule", "fetch", "send", "tpset", "tpdel");
+	private static final List<String> RESTRICTED = List.of("gpmodule", "fetch", "send", "tpset", "tpdel",
+			"wrlist", "wrinfo", "wrmode");
 	private static final List<String> UNRESTRICTED = List.of("goto", "tplist", "tpinfo");
 
 	@GameTest

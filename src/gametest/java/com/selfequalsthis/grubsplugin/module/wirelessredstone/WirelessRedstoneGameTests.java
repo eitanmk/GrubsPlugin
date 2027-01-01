@@ -55,9 +55,9 @@ import com.selfequalsthis.grubsplugin.GrubsPlugin;
 public final class WirelessRedstoneGameTests {
 
 	// far enough apart that a receiver's torch doesn't power a transmitter
-	private static final BlockPos TRANSMITTER = new BlockPos(1, 1, 1);
+	static final BlockPos TRANSMITTER = new BlockPos(1, 1, 1);
 	private static final BlockPos TRANSMITTER_2 = new BlockPos(1, 1, 5);
-	private static final BlockPos RECEIVER = new BlockPos(5, 1, 1);
+	static final BlockPos RECEIVER = new BlockPos(5, 1, 1);
 	private static final BlockPos RECEIVER_2 = new BlockPos(5, 1, 5);
 
 	private static final int FAR_AWAY = 1_000_000;
@@ -66,7 +66,7 @@ public final class WirelessRedstoneGameTests {
 	private static final int EVENT_DELAY = 3;
 
 	// For tests with dropped items. The default structure is a single block, so others would be too close.
-	private static final String EMPTY_AREA = "grubsplugin:empty_8x8x8";
+	static final String EMPTY_AREA = "grubsplugin:empty_8x8x8";
 
 	@GameTest
 	void editedSignIsRegisteredAndSaved(final GameTestHelper helper) throws IOException {
@@ -727,7 +727,7 @@ public final class WirelessRedstoneGameTests {
 		}
 	}
 
-	private static void placeSign(final GameTestHelper helper, final BlockPos position) {
+	static void placeSign(final GameTestHelper helper, final BlockPos position) {
 		helper.setBlock(position.below(), Blocks.STONE);
 		helper.setBlock(position, Blocks.OAK_SIGN);
 	}
@@ -762,14 +762,14 @@ public final class WirelessRedstoneGameTests {
 		throw new IllegalStateException("Sponge's method was not found");
 	}
 
-	private static void editAsPlayer(final GameTestHelper helper, final ServerPlayer player, final BlockPos position,
+	static void editAsPlayer(final GameTestHelper helper, final ServerPlayer player, final BlockPos position,
 			final String firstLine, final String secondLine) {
 		sign(helper, position).setAllowedPlayerEditor(player.uniqueId());
 		((net.minecraft.server.level.ServerPlayer) player).connection.handleSignUpdate(
 				new ServerboundSignUpdatePacket(helper.absolutePos(position), true, firstLine, secondLine, "", ""));
 	}
 
-	private static void power(final GameTestHelper helper, final BlockPos transmitter, final boolean powered) {
+	static void power(final GameTestHelper helper, final BlockPos transmitter, final boolean powered) {
 		helper.setBlock(transmitter.relative(Direction.UP), powered ? Blocks.REDSTONE_BLOCK : Blocks.AIR);
 	}
 
@@ -802,7 +802,7 @@ public final class WirelessRedstoneGameTests {
 		return items;
 	}
 
-	private static boolean isTorch(final GameTestHelper helper, final BlockPos position) {
+	static boolean isTorch(final GameTestHelper helper, final BlockPos position) {
 		return helper.getBlockState(position).is(Blocks.REDSTONE_TORCH) || helper.getBlockState(position).is(Blocks.REDSTONE_WALL_TORCH);
 	}
 
@@ -831,16 +831,16 @@ public final class WirelessRedstoneGameTests {
 		return sign(helper, position).saveWithFullMetadata(helper.getLevel().registryAccess());
 	}
 
-	private static ServerLocation location(final GameTestHelper helper, final BlockPos relative) {
+	static ServerLocation location(final GameTestHelper helper, final BlockPos relative) {
 		final BlockPos position = helper.absolutePos(relative);
 		return ServerLocation.of((ServerWorld) helper.getLevel(), position.getX(), position.getY(), position.getZ());
 	}
 
-	private static String position(final GameTestHelper helper, final BlockPos relative) {
+	static String position(final GameTestHelper helper, final BlockPos relative) {
 		return WirelessBlocks.position(location(helper, relative)).position();
 	}
 
-	private static String worldKey(final GameTestHelper helper) {
+	static String worldKey(final GameTestHelper helper) {
 		return ((ServerWorld) helper.getLevel()).key().asString();
 	}
 
@@ -852,7 +852,7 @@ public final class WirelessRedstoneGameTests {
 		return Sponge.configManager().pluginConfig(plugin()).directory();
 	}
 
-	private static ServerPlayer mockPlayer(final GameTestHelper helper) {
+	static ServerPlayer mockPlayer(final GameTestHelper helper) {
 		final ServerPlayer player = (ServerPlayer) helper.makeMockServerPlayerInLevel();
 		player.transientSubjectData()
 				.setPermission(SubjectData.GLOBAL_CONTEXT, "grubsplugin.command.gpmodule", Tristate.TRUE)
@@ -860,7 +860,7 @@ public final class WirelessRedstoneGameTests {
 		return player;
 	}
 
-	private static void run(final GameTestHelper helper, final ServerPlayer player, final String command) {
+	static void run(final GameTestHelper helper, final ServerPlayer player, final String command) {
 		try (CauseStackManager.StackFrame frame = Sponge.server().causeStackManager().pushCauseFrame()) {
 			frame.pushCause(player);
 			helper.getLevel().getServer().getCommands().performPrefixedCommand(
@@ -869,7 +869,7 @@ public final class WirelessRedstoneGameTests {
 	}
 
 	// Returns the chat messages sent to the player since the last call
-	private static List<String> takeMessages(final ServerPlayer player) {
+	static List<String> takeMessages(final ServerPlayer player) {
 		final Connection connection = ((ServerCommonPacketListenerImplAccessor_GameTest)
 				((net.minecraft.server.level.ServerPlayer) player).connection).gametest$connection();
 		connection.flushChannel();
